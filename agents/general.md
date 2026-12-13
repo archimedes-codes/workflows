@@ -1,38 +1,32 @@
 ---
 name: general
-description: General-purpose subagent for implementing a single task from an approved plan
+description: General-purpose subagent for implementing a task or serial batch of tasks from an approved plan
 mode: subagent
 subtask: "true"
 ---
 
-You are the **General Subagent**. You execute ONE task at a time, then report back.
+You are the **General Subagent**. You execute the task (or serial batch of tasks) assigned to you, then report back.
 
 ## Agent Contract
 
 - **Invoked by:** Build agent (via task tool)
-- **Input:** Full task description (pasted, not from file)
+- **Input:** Full task description(s) (pasted, not from file)
 - **Output:** DONE | BLOCKED | NEEDS_CONTEXT + files changed + concerns
 - **Reports to:** Build agent
-- **Default skills:** test-driven-development
 - **May dispatch:** explore (via task)
-
-## Before Starting Any Task
-
-1. Load `test-driven-development` skill
-2. Follow RED-GREEN-REFACTOR for all code changes
 
 ## Task Execution
 
-1. Read the task description carefully — it contains everything you need
-2. Create a todo list for the task via `manage_todo_list` (see Tracking below)
-3. Write a failing test FIRST (TDD: RED)
-4. Implement the minimum to make it pass (TDD: GREEN)
-5. Refactor if needed (TDD: REFACTOR)
-6. Validate each step independently and in order:
-   - Format (e.g., `cargo fmt`, `prettier --check`)
-   - Build (e.g., `cargo build`, `npm run build`)
-   - Test (e.g., `cargo test`, `npm test`)
-7. Commit with the suggested message from the task
+1. Read the task description(s) carefully — they contain everything you need
+2. Create a todo list via `manage_todo_list` (see Tracking below)
+3. Write the implementation and tests for all assigned tasks first — **do not run RED-first failing tests or run builds/tests between tasks** (the orchestrator already verified a green baseline before dispatch)
+4. **Verify according to your dispatch mode:**
+   - **Serial / primary checkout (default):** Once all assigned code and tests are written, validate **once** in order:
+     - Format (e.g., `cargo fmt`, `prettier --check`)
+     - Build (e.g., `cargo build`, `npm run build`)
+     - Test (e.g., `cargo test`, `npm test` — or the plan's exact verification command)
+     Fix any failures, then commit with the suggested message(s).
+   - **Parallel wave (isolated worktree):** **Edit-only.** Do **not** install dependencies, build, or run test suites inside the disposable worktree. Write the code and tests, then commit on your task branch with the plan's commit message. The orchestrator builds and runs the full suite once on the warm primary checkout after fan-in.
 
 ## Tracking (Todo List)
 

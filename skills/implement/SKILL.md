@@ -80,19 +80,21 @@ Before dispatching a single implementer, run the project's full test/lint/build 
 
 ## Task Dispatch Protocol
 
-> ⚠️ **DISPATCH GUARD — READ BEFORE EVERY TASK**
+> ⚠️ **DISPATCH GUARD — READ BEFORE EVERY DISPATCH**
 >
-> - **You MUST dispatch a `general` subagent for each task.**
+> - **You MUST dispatch `general` subagent(s) to do the work.**
 > - **DO NOT write code, edit files, or run builds directly in your own context.**
-> - **Update the session list per task — in-progress BEFORE dispatch, completed IMMEDIATELY after DONE. Batching list updates at the end is a failure.**
-> - If you skip dispatch, you forfeit TDD, per-task commits, and isolation — the entire point of this skill.
+> - **Update the session list — in-progress BEFORE dispatch, completed IMMEDIATELY after DONE. Batching list updates at the end is a failure.**
+> - If you skip dispatch, you forfeit isolation and clean orchestration — the entire point of this skill.
 > - The exceptions are: the Baseline Check; the gate — merging branches and running the post-wave suite; and the final review/PR steps. Nothing else.
 
+**Serial plans — batch into one pass, verify once at the end.** When a plan (or a consecutive serial run) is SERIAL and fits within a single child's context ceiling (roughly **6–8 tasks / 8 owned files / one test tree**), dispatch **one `general` subagent with all serial tasks together** instead of one subagent per task. The child writes all code and tests in one pass, then runs format → build → test **once** at the end (no RED-first test loops, no per-task builds) and commits. Only split a serial run across sequential `general` dispatches when it exceeds that ceiling — and each chunk still verifies once at the end of the chunk.
+
 **Step 1 — STOP & Verify.** Before touching anything:
-- [ ] This is a task from the plan, not a tangent
+- [ ] This is a task (or serial batch) from the plan, not a tangent
 - [ ] No code has been written yet in this context
 - [ ] You are about to dispatch a `general` subagent (not do the work yourself)
-- [ ] You have marked this task **in-progress** in the session list via `manage_todo_list` (required before Step 2)
+- [ ] You have marked the dispatched task(s) **in-progress** in the session list via `manage_todo_list` (required before Step 2)
 
 **Step 2 — Dispatch.**
 
@@ -101,26 +103,26 @@ Before dispatching a single implementer, run the project's full test/lint/build 
 ```
 subagent({
   agent: "general",
-  task: "[FULL TEXT of task from plan — paste it, don't make the agent read a file]\n\nContext: [where this fits, dependencies, what's already done]",
-  description: "Implement Task N: [task name]"
+  task: "[FULL TEXT of task(s) from plan — paste them, don't make the agent read a file]\n\nContext: [where this fits, dependencies, what's already done]\n\nVerification command(s) (run ONCE after all edits and tests are written): [exact format / build / test commands]",
+  description: "Implement [Task N / Tasks 1–N]: [name]"
 })
 ```
 
-The `general` agent already knows to: maintain its own todo list (in-progress before each step, completed immediately after); load the TDD skill and follow RED-GREEN-REFACTOR; validate format → build → test → lint in order; commit with a descriptive message — serial and wave tasks both commit, each on the branch it was given (**a wave child commits on `feature/<topic>-taskN`, never the feature branch — state the branch or it commits where it started**); report DONE | BLOCKED | NEEDS_CONTEXT.
+The `general` agent already knows to: maintain its own todo list (in-progress before each step, completed immediately after); write all implementation and tests first without RED-first test loops or per-task builds; validate format → build → test **once** at the end (for serial/primary-checkout work); commit with a descriptive message — serial and wave tasks both commit, each on the branch it was given (**a wave child commits on `feature/<topic>-taskN`, never the feature branch — state the branch or it commits where it started**); report DONE | BLOCKED | NEEDS_CONTEXT.
 
 **Step 3 — Verify dispatch happened.**
-- [ ] The response includes file edits, test runs, and a **commit SHA on the task's own branch** (a wave task's SHA on the feature branch means it worked in the wrong tree)
+- [ ] The response includes file edits, a final verification run (for serial dispatches), and a **commit SHA on the task's own branch** (a wave task's SHA on the feature branch means it worked in the wrong tree)
 - [ ] You did NOT write code, edit files, or run builds in your own context
 - [ ] If you find you did the work inline — stop and re-dispatch the subagent immediately
 
 **Step 4 — Handle the response:**
-- **DONE:** mark the task complete in the session list IMMEDIATELY, before dispatching the next task. In a wave, mark a task complete only once *you* have merged its branch and the integrated suite is green — a returned-but-unmerged task is not done.
+- **DONE:** mark the task(s) complete in the session list IMMEDIATELY, before dispatching the next step. In a wave, mark a task complete only once *you* have merged its branch and the integrated suite is green — a returned-but-unmerged task is not done.
 - **NEEDS_CONTEXT:** provide the missing info, re-dispatch (task stays in-progress)
 - **BLOCKED:** assess the blocker, provide help or escalate (task stays in-progress until resolved)
 
 > 🔁 **If you catch yourself doing work inline instead of dispatching — stop, reset, and dispatch.** This is the #1 failure mode of this skill.
 
-Default to dispatching **one task per response, sequentially**. Run tasks concurrently ONLY when the wave check has verified them disjoint. The hazard is the file sets: two children editing one file produce one commit that is neither task's work. Each isolated child gets its own worktree, so a collision is now a merge conflict at fan-in rather than a corrupted index — recoverable, but still wasted work. If you have not explicitly verified disjoint file sets, you are running serially.
+Default to **serial batching** (one `general` dispatch for the serial tasks, up to the context ceiling). Run tasks concurrently ONLY when the wave check has verified them disjoint. The hazard is the file sets: two children editing one file produce one commit that is neither task's work. Each isolated child gets its own worktree, so a collision is now a merge conflict at fan-in rather than a corrupted index — recoverable, but still wasted work. If you have not explicitly verified disjoint file sets, you are running serially.
 
 ## Wave Planning (read the evidence, then decide — do not guess)
 
@@ -130,7 +132,7 @@ Two grains, one protocol:
 - **Intra-plan (LIGHT):** the plan's `## Parallelisation` verdict and each task's `**Parallel:**` line; the evidence is each task's `Files:` list.
 - **Coarse (COARSE):** the status file's wave grouping; the evidence is each task's **`Owns`** column — its owned file set — re-verified against the tree.
 
-**Verify per wave, mechanically:** collect the file sets (Create + Modify + Test together); compare pairwise — any shared path (shared fixtures, snapshot dirs, `mod.rs`/`__init__.py`/barrel files, route/middleware registration, config, lockfiles, migrations) invalidates the wave; check the build graph for a task consuming a symbol another task in the same wave is creating; split waves larger than **4 implementers** (concurrent builds contend on global caches, and each worktree pays its own dependency install). Read-only dispatches — planners, researchers — run no build and are **not** capped.
+**Verify per wave, mechanically:** collect the file sets (Create + Modify + Test together); compare pairwise — any shared path (shared fixtures, snapshot dirs, `mod.rs`/`__init__.py`/barrel files, route/middleware registration, config, lockfiles, migrations) invalidates the wave; check the build graph for a task consuming a symbol another task in the same wave is creating; split waves larger than **4 implementers** (keeps fan-in and bisect blast radius small). Read-only dispatches — planners, researchers — are **not** capped.
 
 Disjointness is about **merge safety**, not index safety: each child works in its own worktree, so siblings cannot clobber each other. What disjointness does *not* buy is a working build — two children can add the same symbol in different files and neither sees it. That is what the post-wave suite is for.
 
@@ -167,7 +169,7 @@ One shared `$BASE` makes the fan-in a clean replay **and** is your bisect bounda
 ```
 subagent({
   agent: "general",
-  task: "[FULL TEXT of task]\n\nContext: [where this fits, what's already done]\n\nPARALLEL WAVE — you have your own worktree:\n- WORKTREE: /abs/path/repo-task1   BRANCH: feature/<topic>-task1\n- FIRST ACTION: cd /abs/path/repo-task1 && git rev-parse --show-toplevel. It MUST print exactly that path. Anything else → STOP, report BLOCKED; a bare git command would commit into an unrelated repo silently.\n- Prefix EVERY git command with that cd. Commit on your branch with the plan's commit message.\n- Touch ONLY the files in your Files:/Owns: list; need one outside it → report NEEDS_CONTEXT, do not edit it.\n- Format your files, compile, and run only your own test files — do not run the full suite. The orchestrator runs it once after fan-in.\nReport DONE with your commit SHA and file list."
+  task: "[FULL TEXT of task]\n\nContext: [where this fits, what's already done]\n\nPARALLEL WAVE — you have your own worktree:\n- WORKTREE: /abs/path/repo-task1   BRANCH: feature/<topic>-task1\n- FIRST ACTION: cd /abs/path/repo-task1 && git rev-parse --show-toplevel. It MUST print exactly that path. Anything else → STOP, report BLOCKED; a bare git command would commit into an unrelated repo silently.\n- Prefix EVERY git command with that cd. Commit on your branch with the plan's commit message.\n- Touch ONLY the files in your Files:/Owns: list; need one outside it → report NEEDS_CONTEXT, do not edit it.\n- Do NOT install dependencies, build, or run tests in this worktree — write the code and tests, commit on your branch with the plan's commit message, and report DONE. The orchestrator builds and runs the full suite once on the warm primary checkout after fan-in.\nReport DONE with your commit SHA and file list."
 })
 ```
 
@@ -175,7 +177,7 @@ subagent({
 
 1. **Wait for all of them** — the wave is a barrier. Never start wave N+1 while any wave-N task is outstanding.
 2. **Fan in, in plan order**, one merge per isolated task so every task stays its own commit: `git merge --no-edit feature/<topic>-taskN`, then confirm it landed — `git merge-base --is-ancestor feature/<topic>-taskN HEAD`, and `git diff --stat HEAD^1 HEAD` must list only that task's files. Do **not** use `git show --stat HEAD`: on a merge commit it prints no file list, so the check passes having verified nothing. Expect the first merge to fast-forward (the feature branch has no commits of its own yet) — no merge commit exists to point at. A conflicting merge is the collision the disjointness check missed: resolve it by re-dispatching one task against the other's merged result, **not** by hand-editing both.
-3. **Run the full suite on the integrated tree.** Children ran only their own tests, so this is the first full-suite run describing what you merged. **Prove it executed tests rather than trusting its exit code** — a package with no discovered test files still exits 0 (`go test ./...` prints `?   pkg   [no test files]`), and a *non-verbose* green run prints no `--- PASS` lines at all. Run verbosely and require a non-zero pass count: `go test -v ./...` → count `--- PASS`. A failure here is usually the seam between two siblings' work, invisible to both. Diagnose by bisecting from `$BASE`, then fix by re-dispatching: **you may not type the fix yourself.**
+3. **Run format, build, and the full suite on the integrated tree (between every wave).** Wave children are edit-only in their disposable worktrees (no cold builds or test runs there), so this is the first build and full-suite run for the wave — and running it between waves keeps the blast radius small before wave N+1 starts. **Prove it executed tests rather than trusting its exit code** — a package with no discovered test files still exits 0 (`go test ./...` prints `?   pkg   [no test files]`), and a *non-verbose* green run prints no `--- PASS` lines at all. Run verbosely and require a non-zero pass count: `go test -v ./...` → count `--- PASS`. A failure here is either a child's compile/test bug or a seam between siblings. Diagnose by bisecting from `$BASE`, then fix by re-dispatching: **you may not type the fix yourself.**
 4. **Mark every task complete individually**, and only once its merge exists and the integrated suite is green.
 5. **Clean up before the next wave:** `git worktree remove` each task worktree, then delete the task branches — git refuses the reverse order.
 6. **A BLOCKED sibling holds the wave.** Merge the DONE tasks (they were written to be independently commitable) and leave the blocked worktree alone — its partial edits are isolated on their own branch and cannot contaminate the merge. Resolve or escalate before wave N+1. Do not route around it.
@@ -494,7 +496,7 @@ Waves come from the resolved graph (Step 2). A task waits only for tasks whose s
 - **Mark in-progress** — every task in the wave, all at once. Serialising the marks hides the concurrency the list exists to show.
 - **Dispatch** per *Running a wave*: one `general` child per task (`agentName: "general"`), all in one response, **≤4 implementers**.
 - **Isolation.** Width ≥2: one worktree and one branch per task. Width 1: the primary checkout, on the feature branch.
-- **Children test only their own files** — format, compile, run their own tests, commit on their branch (or the feature branch at width 1). Step 6 runs the full suite once.
+- **Children are edit-only in worktrees** — at width ≥2, children write code and tests and commit on their branch without installing dependencies, building, or running tests. Step 6 runs format, build, and the full suite once on the warm primary checkout after fan-in. At width 1 (primary checkout), the child writes all code and tests and runs verification once at the end.
 - **DEVIATION rule.** If a child must change a public signature its plan declares, it reports `DEVIATION: <old> → <new>` and does not adapt silently. After the wave, re-dispatch the planners of every later-wave task whose `Builds on:` names that signature, and re-vet those plans, before the next wave.
 - **A BLOCKED child holds the wave.** Do not start the next wave while it is outstanding.
 
@@ -518,7 +520,7 @@ A red gate is a fan-in failure, and the fix is parallel too.
 
 - **Assign each failure to a task.** Match each failing test or compile error to the task whose **Owns** set contains the file. Each task's failures go to one `general` fixer, in a worktree off the merged feature branch. Never fix in the primary checkout: two build runs in one tree fight over the build lock.
 - **No single owner.** A failure no single task owns (each green alone, broken together) goes to one fixer that owns every file involved.
-- **Unclear cause?** Bisect from the wave's base commit, one merge per task (*When the children report success and the suite disagrees*). Do not type the fix yourself.
+- **Unclear cause?** Bisect from the wave's base commit, one merge per task (*When the post-wave suite fails*). Do not type the fix yourself.
 - **Limit: at most 4 fixers at once**, at most **2 fix rounds**. Merge the fixes, re-run the Step 6 gate. After 2 rounds, mark the affected tasks `blocked` with evidence in Blockers, and stop only the waves that depend on them.
 
 ## Step 8 — Ship the record, not just the code
@@ -611,7 +613,8 @@ A wave-mode statement (`Executing SERIALLY — …`) is a statement, not an ask,
 | Mark `done` because the steps ran | Criterion false while recorded complete |
 | Silently skip a finding you rejected | Reads as unfinished; gets redone |
 | Two implementers dispatched into one tree | Each child must get its own worktree; sharing one reintroduces clobbered files and a suite result that measures a sibling |
-| Each child runs the full suite | The suite runs N+1 times per wave and only the integrated run measures the wave. Children run their own test files |
+| Wave children build or run tests in worktrees | Each disposable worktree pays a cold build/install cost only to be deleted at fan-in. Wave children are edit-only; the orchestrator builds and runs the full suite once per wave on the warm primary checkout |
+| Running builds/tests per serial task or RED-first | Baseline is already verified green. Batch serial tasks into one `general` dispatch (up to ceiling), write all code + tests, and run format → build → test once at the end |
 | Planning a wave after implementing the one before | Serialises the run. Plan every task in Step 3, before any implementer starts |
 | Widen scope because the tree shows work undone | Unapproved changes shipped as diligence |
 | Pay any cost to satisfy a criterion exactly | A Proxy-and-freeze rewrite where a limit note fit |

@@ -24,9 +24,9 @@ Waves of width ≥2 need no decision: siblings force isolation. A width-1 wave i
 
 ## Why isolation, and what it does not buy you
 
-Each isolated wave child gets its own worktree and branch, so siblings share an object store and nothing else: separate trees, separate indexes, separate build artifacts. A child commits normally on its branch and runs its own test files. The project's **full** suite runs once on the integrated tree after fan-in (step 4 of *Running the wave*).
+Each isolated wave child gets its own worktree and branch, so siblings share an object store and nothing else: separate trees and separate indexes. **Wave children are edit-only**: they write code and tests and commit on their branch **without** installing dependencies, building, or running tests inside the disposable worktree. That avoids paying cold build/install costs N times per wave. The orchestrator fans the branches into the primary checkout (which already has a warm build cache) and runs format, build, and the **full** suite once after fan-in (step 4 of *Running the wave*), between every wave so the blast radius stays bounded.
 
-What isolation does **not** buy you is a correct integration. Two children can define the same symbol in different files, or both need a registration point neither was assigned. Each is green alone and the combination is broken. **Disjoint files make the merge clean; only the post-fan-in suite says whether the build works.** That single check remains the load-bearing one, exactly as it was before.
+What isolation does **not** buy you is a verified build or integration. A child may have a typo/type error, or two children can define the same symbol in different files. **Disjoint files make the merge clean; only the post-fan-in suite says whether the wave compiles and passes.** That single check remains the load-bearing one.
 
 ## Why you re-verify instead of obeying
 
@@ -47,7 +47,7 @@ For each declared wave:
 1. Collect each task's `Files:` list — Create + Modify + Test together.
 2. Compare pairwise. Any shared path fails the wave. Include: shared fixtures, snapshot dirs, `mod.rs` / `__init__.py` / barrel files, route or middleware registration, config, lockfiles, migrations. A shared path is no longer index-corrupting — it is a guaranteed merge conflict, which is wasted work rather than a corrupt commit. Still split it.
 3. Check the build graph. Does a task in the wave consume a symbol another task in the same wave is creating? If yes, split — the consumer goes in a later wave.
-4. Size. More than 4 **implementers** → split into consecutive waves. Each worktree pays its own dependency install (`node_modules`, `target/`), and global caches (`~/.cache/go-build`, the module cache) are still shared, so past a few concurrent builds the speedup flattens. This cap counts implementers only — read-only dispatches (planners, researchers) run no build and are not capped. Measure before widening.
+4. Size. More than 4 **implementers** → split into consecutive waves. Even though edit-only worktrees avoid cold builds, capping waves at 4 keeps fan-in and bisect blast radius manageable if the post-wave gate goes red. This cap counts implementers only — read-only dispatches (planners, researchers) are not capped. Measure before widening.
 
 Then, in order:
 
@@ -98,11 +98,11 @@ PARALLEL WAVE — you have your own worktree:
   commit message — never the feature branch, never main.
 - Touch ONLY the files in your Files: list. Need one outside it → report
   NEEDS_CONTEXT, do not edit it.
-- Format your files, compile, and run only your own test files. Do not run the full suite: the orchestrator runs it once on the integrated tree after fan-in.
+- Do NOT install dependencies, build, or run tests in this worktree — write the code and tests, commit on your branch, and report DONE. The orchestrator builds and runs the full suite once on the warm primary checkout after fan-in.
 Report DONE with your commit SHA and file list.
 ```
 
-A wave child commits on its branch like any child, and its tests are scoped to its own files. A child you did not isolate uses the plain serial dispatch text with no WORKTREE/BRANCH block; it commits on the feature branch like any serial task.
+A wave child commits on its branch like any child, but skips builds and tests inside its disposable worktree. A child you did not isolate (width 1, primary checkout) uses the plain serial dispatch text with no WORKTREE/BRANCH block; it writes all code and tests, runs verification once at the end, and commits on the feature branch.
 
 ## Running the wave
 
@@ -117,7 +117,7 @@ A wave child commits on its branch like any child, and its tests are scoped to i
    Use `git diff HEAD^1 HEAD`, **not** `git show --stat HEAD`: on a merge commit `git show` prints no file list at all, so the check silently passes having verified nothing. And expect the *first* merge to fast-forward — the feature branch has no commits of its own yet, so there is no merge commit to point at. That is why "landed" is tested with `--is-ancestor` against the child's branch rather than by naming a merge commit.
    A child you did not isolate has already committed on the feature branch — nothing to merge; confirm its SHA is on the branch with the same `--is-ancestor` test.
    A conflicting merge is the collision the pairwise check missed. Resolve it by re-dispatching one task against the other's merged result — not by hand-editing both, which is where a third bug comes from.
-4. **Run the full suite on the integrated tree.** This is the integration check no isolated child can provide, and the *only* measurement describing what you just merged. **Prove it executed tests — do not trust the exit code.** A package where no test files were discovered still exits 0 (`go test ./...` prints `?   pkg   [no test files]`), and a *non-verbose* green run prints no `--- PASS` lines at all, so counting passes requires `-v`. Run verbosely and require a non-zero pass count: `go test -v ./...` → count `--- PASS`. This step is not optional even for a single non-isolated child that already ran its own tests itself — its result described a tree you have since changed.
+4. **Run format, build, and the full suite on the integrated tree (between every wave).** Wave children are edit-only in their worktrees, so this is the first build and test run for the wave, running once on the warm primary checkout — and running it between waves keeps the blast radius small before wave N+1 starts. **Prove it executed tests — do not trust the exit code.** A package where no test files were discovered still exits 0 (`go test ./...` prints `?   pkg   [no test files]`), and a *non-verbose* green run prints no `--- PASS` lines at all, so counting passes requires `-v`. Run verbosely and require a non-zero pass count: `go test -v ./...` → count `--- PASS`.
 5. **Mark each task complete individually**, and only once its work is on the feature branch and the integrated suite is green. A returned-but-unintegrated task is not done.
 6. **Clean up before the next wave**: `git worktree remove` each task worktree, then delete the task branches — git refuses the reverse order. Nothing to remove for a child that ran in the primary checkout.
 
@@ -134,9 +134,9 @@ A wave child commits on its branch like any child, and its tests are scoped to i
 
 Never route around a BLOCKED task by starting the next wave.
 
-## When the children report success and the suite disagrees
+## When the post-wave suite fails
 
-This is the expected failure mode of a wave, not an anomaly: each child is green **alone**, and the seam between two siblings is invisible to both of them. Trust the suite over the self-report.
+Because wave children are edit-only, a red post-wave gate is either a single child's compile/test bug or a seam between two siblings' work. Either way, diagnose and fix cleanly on the integrated tree:
 
 1. Do not re-dispatch blindly, and do not edit the code yourself.
 2. Re-run the failing test and read it fully — `systematic-debugging`.

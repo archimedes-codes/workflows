@@ -59,7 +59,7 @@ first step whose output is missing, never re-dispatches a step whose output alre
 5. **Vet & attach plans** (Step 4): one `reviewer` per plan, one pass. Only 🔴 findings send a plan back, re-vetted
    alone. Attach each plan to the card as `plan-<id>`.
 6. **Implement, one wave at a time** (Step 5): mark the wave in-progress in the session list, dispatch its `general`
-   children (≤4), each running its own test files only. A signature change is reported as `DEVIATION:` and the later
+   children (≤4), edit-only in worktrees (no builds or tests until Step 6 fan-in). A signature change is reported as `DEVIATION:` and the later
    plans that build on it are re-planned before the next wave.
 7. **Gate** (Step 6): fan in in plan order; run the baseline command once on the integrated tree; only new failures
    count. Green → `done <hash>` here, one Changelog line, session list updated. Red → step 8.
@@ -71,7 +71,7 @@ first step whose output is missing, never re-dispatches a step whose output alre
 Steps 1–9 are the COARSE path Steps 0–8, same order, same meaning.
 
 
-## Gate — establish before task 1, re-run after every wave (and after each serial task)
+## Gate — establish before task 1, re-run after every wave (and once at the end of a serial batch)
     <exact commands, from which directory>
 Baseline measured at <commit>: <N files / M tests, pass/fail>.
 

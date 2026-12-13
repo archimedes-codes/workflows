@@ -204,11 +204,11 @@ Test each candidate wave against ALL SIX gates. A task joins a wave only if it c
 1. **Disjoint files** — `Files:` lists (Create + Modify + **Test**) share ZERO paths, pairwise.
 2. **No build-graph dependency** — A cannot `import`/`use` a symbol B creates in the same wave.
 3. **No shared mutable artifact** — lockfiles, migrations, generated code, shared fixtures, `mod.rs`/`__init__.py`/barrel files, route or middleware registration, config. **Check the commands, not just the file lists**: a task verified through `uv run` / `npm test` / `cargo test` can rewrite a lockfile or write snapshots without naming them in `Files:`.
-4. **Provable from the base alone** — acceptance criteria provable in a checkout holding the base plus only this task's work. Each child runs its own test files in its worktree, and the full suite runs once after fan-in. A criterion can be checked by the full suite; needing a *sibling's* work present to pass is still disqualifying.
+4. **Provable from the base alone** — acceptance criteria provable from the base plus this task's work without needing a sibling's work present. Wave children are edit-only in their worktrees (no cold builds or test runs there); the orchestrator builds and runs the full suite once on the warm primary checkout after fan-in. Needing a *sibling's* work present to pass is still disqualifying.
 5. **No tree-wide mutation** — whole-tree formatters, lockfile regeneration, codegen. Harmless inside one worktree, but two children who both rewrote everything collide across every file at fan-in.
-6. **Wave size ≤ 4** — beyond four, each new worktree pays its own dependency install and the global caches (`~/.cache/go-build`, module cache) are still shared, so the win flattens.
+6. **Wave size ≤ 4** — keeps fan-in and bisect blast radius manageable if the post-wave gate goes red.
 
-**Why this is not just "are they independent?":** every wave child works in **its own worktree on its own branch** (see the `trees-and-branches` skill), so siblings cannot corrupt each other's tree or index — but they also cannot *see* each other. A child's suite result proves its own task and says nothing about the combination, and two children touching one file each produce a clean commit that collides at fan-in. Getting gates 1–3 wrong no longer crashes; it wastes a whole child's work on a conflict, and gates 2 and 4 let a child invent an interface for work that exists only in a sibling's branch — green alone, broken at integration, unattributable.
+**Why this is not just "are they independent?":** every wave child works in **its own worktree on its own branch** (see the `trees-and-branches` skill), so siblings cannot corrupt each other's tree or index — but they also cannot *see* each other. Two children touching one file each produce a clean commit that collides at fan-in, and gates 2 and 4 prevent a child from inventing an interface for work that exists only in a sibling's branch. The orchestrator builds and runs the full suite once after fan-in on the warm primary checkout.
 
 Consult **[Parallelisation Guide](guides/guide-parallelisation.md)** for worked wave/serial examples, the near-miss checklist, and how to word each `**Parallel:**` line.
 
@@ -251,6 +251,7 @@ the library releases v3.
 **Goal:** One sentence
 **Architecture:** 2-3 sentences
 **Tech Stack:** Key technologies
+**Verification:** Exact format, build, and test commands (run once at the end of a serial batch, or once per wave after fan-in — not per task)
 
 ---
 
@@ -289,18 +290,11 @@ A precise description of the change. Include:
 - What NOT to change (if there's a risk of over-engineering)
 
 **Steps:**
-- [ ] Write failing test for [specific behavior] in `tests/path/test.ext`
-- [ ] Run `[exact test command]`
-  - Did it fail with [expected error]? If it passed unexpectedly, stop and investigate why.
 - [ ] Implement [specific thing] in `exact/path/file.ext`
-- [ ] Run `[exact test command]`
-  - Did all tests pass? If not, fix the failures and re-run before continuing.
-- [ ] Run `[exact format command]` (e.g. `cargo fmt`)
-  - Did it succeed? If not, fix and re-run before continuing.
-- [ ] Run `[exact build command]` (e.g. `cargo build`)
-  - Did it succeed? If not, fix and re-run before continuing.
+- [ ] Write tests for [specific behavior] in `tests/path/test.ext`
 - [ ] Commit with message: "[suggested commit message]"
-  - **Wave tasks differ:** a task declared `**Parallel:** wave N` commits on its own task branch, per *Parallel wave rules* below; a serial task commits on the feature branch. Write the commit message here; the child uses it verbatim.
+  - **Wave tasks:** commit on your own task branch (`feature/<topic>-taskN`); do not run installs, builds, or tests in the worktree — the orchestrator verifies at fan-in.
+  - **Serial tasks:** implement and write tests for all batched tasks first, then run the plan's **Verification** commands **once** at the end before committing (no RED-first test loops, no per-task builds).
 
 **Acceptance criteria:**
 - [ ] [Specific, verifiable outcome]
@@ -315,8 +309,8 @@ Each task must be independently commitable. The agent executing it has no contex
 The invariants the `**Parallel:**` lines encode — `implement` executes these, so a plan claiming PARALLEL must hold all four:
 
 - **Each wave child gets its own worktree and branch** (`feature/<topic>-taskN`, all from one recorded base) and **commits there** with the plan's message. It must never touch the feature branch or `main`. A wave that ends up width 1 runs as a plain serial task, and serial tasks work in the primary checkout and commit as usual.
-- **In-wave verification is complete but local** — the child runs its own test files in its worktree, where that result measures only its own work. It cannot observe a sibling, so it cannot certify the combination.
-- **The orchestrator fans the branches in, in plan order, then runs the full suite on the integrated tree** — so acceptance criteria are provable by per-child suite + integrated suite together. Each task stays its own commit, which is what makes a post-wave failure bisectable.
+- **Wave children are edit-only** — children write code and tests and commit in their worktrees without running installs, builds, or test suites, avoiding cold-build overhead per worktree.
+- **The orchestrator fans the branches in, in plan order, then runs format, build, and the full suite once on the warm primary checkout** — between every wave, keeping blast radius bounded. Each task stays its own commit, which is what makes a post-wave failure bisectable.
 - **A wave is a barrier** — dispatch all of wave N together, wait for all, fan in, then wave N+1. A BLOCKED sibling holds the following waves; its partial work stays isolated in its own worktree.
 
 Full protocol, failure handling, and the child dispatch wording live in the **implement** skill's Parallel Execution Guide — that is `implement`'s to read at execution time, not yours.
@@ -457,7 +451,7 @@ plan *is* on the card — and `wrap-up` re-verifies it at the end regardless. At
 |---------|-----|
 | Tasks that depend on each other's uncommitted work | Make each task independently commitable |
 | Vague file paths ("update the config") | Use exact paths: `src/config/auth.ts` |
-| Skipping TDD steps in task template | Every task needs failing test → implement → pass |
+| Omitting tests or repeating build/test commands in every task | Every task writes its own tests, but format/build/test commands live once in `**Verification:**` and run once per wave or once at the end of a serial batch — no RED-first test loops |
 | Planning a design that was never agreed | Route back to `research` Path B and settle the design with the user. If you are inventing requirements nobody stated, that is the signal — do not write them down as if they were |
 | Too many tasks (10+) | Group related changes; aim for 3-7 tasks |
 | Sliding into implementation right after the plan | HARD BREAK — stop, ask via `ask`, and only load `implement` on explicit user confirmation |
