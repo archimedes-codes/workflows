@@ -77,8 +77,8 @@ Subagents the skills dispatch by name:
 Link the skills and agents where your harness reads them:
 
 ```bash
-git clone git@github.com:archimedes-codes/skills.git ~/Coding/Archimedes/skills
-cd ~/Coding/Archimedes/skills
+git clone git@github.com:archimedes-codes/workflows.git ~/Coding/workflows
+cd ~/Coding/workflows
 ./scripts/install.sh --dry-run    # show what it would do
 ./scripts/install.sh
 ```

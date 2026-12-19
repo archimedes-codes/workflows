@@ -1,0 +1,178 @@
+{
+  "format": "archimedes.workflow",
+  "version": 2,
+  "name": "Ralph Full",
+  "description": "A complex ralph loop with a full dev pipeline",
+  "exportedAt": "2026-12-18T22:55:39.050Z",
+  "settings": {
+    "strict": false,
+    "autoMaxSteps": null,
+    "autoCeilingUsd": null
+  },
+  "nodes": [
+    {
+      "id": "backlog",
+      "label": "Backlog",
+      "skill": null,
+      "auto": false,
+      "promptPrefix": null,
+      "position": null,
+      "transitions": "explicit"
+    },
+    {
+      "id": "research",
+      "label": "Research",
+      "skill": "research",
+      "auto": true,
+      "promptPrefix": null,
+      "position": null,
+      "transitions": "explicit"
+    },
+    {
+      "id": "approved",
+      "label": "Specify",
+      "skill": "specify",
+      "auto": true,
+      "promptPrefix": null,
+      "position": null,
+      "transitions": "explicit"
+    },
+    {
+      "id": "doing",
+      "label": "Implement",
+      "skill": "implement",
+      "auto": true,
+      "promptPrefix": null,
+      "position": null,
+      "transitions": "explicit"
+    },
+    {
+      "id": "done",
+      "label": "Done",
+      "skill": "finish",
+      "auto": true,
+      "promptPrefix": null,
+      "position": null,
+      "transitions": "explicit"
+    },
+    {
+      "id": "archive",
+      "label": "Archive",
+      "skill": null,
+      "auto": false,
+      "promptPrefix": null,
+      "position": null,
+      "transitions": "explicit"
+    },
+    {
+      "id": "worktree",
+      "label": "Worktree",
+      "skill": "trees-and-branches",
+      "auto": true,
+      "promptPrefix": null,
+      "position": {
+        "x": 400,
+        "y": 80
+      },
+      "transitions": "explicit"
+    }
+  ],
+  "edges": [
+    {
+      "from": "act_e877c530-45d8-4c41-b368-13031b1d70a3",
+      "to": "archive",
+      "outcome": null,
+      "fromPort": "1",
+      "sourceKind": "action",
+      "targetKind": "stage",
+      "auto": true,
+      "sessionMode": "new"
+    },
+    {
+      "from": "act_e877c530-45d8-4c41-b368-13031b1d70a3",
+      "to": "act_1b550363-098e-46a3-8a9f-bbec369b9e34",
+      "outcome": null,
+      "fromPort": "2",
+      "sourceKind": "action",
+      "targetKind": "action",
+      "auto": true,
+      "sessionMode": "new"
+    },
+    {
+      "from": "approved",
+      "to": "doing",
+      "outcome": null,
+      "fromPort": "out",
+      "sourceKind": "stage",
+      "targetKind": "stage",
+      "auto": true,
+      "sessionMode": "new"
+    },
+    {
+      "from": "backlog",
+      "to": "worktree",
+      "outcome": null,
+      "fromPort": "out",
+      "sourceKind": "stage",
+      "targetKind": "stage",
+      "auto": false,
+      "sessionMode": "new"
+    },
+    {
+      "from": "doing",
+      "to": "done",
+      "outcome": null,
+      "fromPort": "out",
+      "sourceKind": "stage",
+      "targetKind": "stage",
+      "auto": true,
+      "sessionMode": "compact"
+    },
+    {
+      "from": "done",
+      "to": "act_e877c530-45d8-4c41-b368-13031b1d70a3",
+      "outcome": null,
+      "fromPort": "out",
+      "sourceKind": "stage",
+      "targetKind": "action",
+      "auto": true,
+      "sessionMode": "keep"
+    },
+    {
+      "from": "research",
+      "to": "approved",
+      "outcome": null,
+      "fromPort": "out",
+      "sourceKind": "stage",
+      "targetKind": "stage",
+      "auto": true,
+      "sessionMode": "compact"
+    },
+    {
+      "from": "worktree",
+      "to": "research",
+      "outcome": null,
+      "fromPort": "out",
+      "sourceKind": "stage",
+      "targetKind": "stage",
+      "auto": true,
+      "sessionMode": "keep"
+    }
+  ],
+  "actions": [
+    {
+      "id": "act_e877c530-45d8-4c41-b368-13031b1d70a3",
+      "kind": "sequence",
+      "label": "Then",
+      "configJson": "{\"ports\":2}",
+      "position": null
+    },
+    {
+      "id": "act_1b550363-098e-46a3-8a9f-bbec369b9e34",
+      "kind": "pull_next",
+      "label": "Pull next",
+      "configJson": "{\"sourceStageSlug\":\"backlog\",\"targetStageSlug\":\"research\",\"maxTasks\":10,\"maxConsecutiveFailures\":2}",
+      "position": null
+    }
+  ]
+}
