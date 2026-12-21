@@ -225,9 +225,9 @@ succeed. Do not treat the flag as proof the local branch is gone; verify it:
 git branch --list "$CURRENT_BRANCH"     # empty = gone; non-empty = something still holds it
 ```
 
-If it still exists, inspect the worktree and clean up in Step 4b after Step 4 has moved the primary
-checkout off `main`. Never `git branch -D` while standing on the branch itself; from a linked worktree
-holding `$CURRENT_BRANCH`, Step 4 must use the primary checkout, not this worktree.
+If it still exists, inspect the worktree and clean up in Step 4b after Step 4 has selected `main`
+in the primary checkout. Never `git branch -D` while standing on the branch itself; a linked worktree
+holding `$CURRENT_BRANCH` still holds that branch until Step 4b removes the worktree.
 
 *Note: Use squash merge by default. If the project/user prefers merge commits, use `--merge`.*
 
