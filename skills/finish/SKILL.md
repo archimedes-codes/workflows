@@ -20,7 +20,7 @@ Main Agent (Finish Orchestrator)
   │
   ├── 0.  Determine Merge Mode (PR exists vs Direct Merge) + capture FEATURE_TIP
   │
-  ├── 0b. Confirm PRIMARY worktree — HARD GATE, stops a linked worktree merging into itself
+  ├── 0b. Select the safe worktree operation — PR path may run linked; direct merge may not
   │
   ├── 1. PR Path: Delegate to general subagent running `check-pr`
   │        ├── Inspect reviews, comments & threads
@@ -33,7 +33,7 @@ Main Agent (Finish Orchestrator)
   │        ├── 🔒 GATE: PR must be TOTALLY GREEN — every check passed, none missing/queued/SKIPPED
   │        └── confirm the LOCAL branch actually went
   │
-  ├── 4. Sync local main (`git checkout main` — MUST succeed)
+  ├── 4. Sync local main in the PRIMARY checkout (`git -C <primary> …`)
   │
   ├── 4b. Remove leftover worktrees — enumerate ALL, never filter by name
   │
@@ -74,19 +74,16 @@ gh pr list --head "$CURRENT_BRANCH" --state open --json number,title,url --jq '.
 - **PR exists** → Follow the [PR Merge Path](#pr-merge-path) (Steps 1–5).
 - **No PR exists** → Follow the [Direct Merge Path](#direct-merge-path).
 
-### Step 0b: Confirm You Are in the Primary Checkout (hard gate)
+### Step 0b: Select the safe operation for this worktree
 
-**Run this before entering either path.** `finish` runs `git checkout main` and then merges into it.
-In a **linked** worktree — which is where `trees-and-branches` tells you to do the work
-(`../repo-feature-payments`) — that checkout **cannot succeed**: only one worktree may hold a branch,
-and the primary checkout already holds `main`.
+Determine the checkout shape after Step 0 has established whether an open PR exists:
 
 ```bash
 ROOT=$(git rev-parse --show-toplevel)
 COMMON=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 if [ -z "$COMMON" ]; then COMMON=$(git rev-parse --git-common-dir); fi   # git < 2.31: may be RELATIVE
 case "$COMMON" in /*) : ;; *) COMMON="$ROOT/$COMMON" ;; esac
-if [ "$COMMON" = "$ROOT/.git" ]; then echo "PRIMARY — safe to merge"; else echo "LINKED worktree — STOP"; fi
+if [ "$COMMON" = "$ROOT/.git" ]; then echo "PRIMARY"; else echo "LINKED"; fi
 ```
 
 The `case` arm is load-bearing, not tidiness: the pre-2.31 spelling returns a path relative to the
@@ -94,22 +91,19 @@ toplevel, so comparing it unresolved reports **LINKED for the primary checkout**
 normal run. And do not write the fallback as `a || b && c` — that parses as `(a || b) && c`, so the
 fallback always runs and clobbers the good value.
 
-**If it reports LINKED, STOP. Do not continue "because the next command exited 0."** Measured end
-state when this gate is skipped, run verbatim from a feature worktree:
+- **PRIMARY + open PR:** continue through the PR Merge Path.
+- **LINKED + open PR:** continue through the PR Merge Path. `gh pr merge` operates on the PR; it does
+  not require this worktree to check out `main`. Do not attempt a local `git checkout main` or a
+  local direct merge here. Sync the primary checkout in Step 4 instead.
+- **LINKED + no PR:** STOP. A direct merge cannot safely run from this worktree because `main` is
+  checked out in the primary worktree. Report BLOCKED and ask the user to run `finish` from the
+  primary checkout; do not delete the remote branch or attempt a local merge.
 
-| Step | Command | What actually happens |
-|---|---|---|
-| 4 | `git checkout main` | `fatal: 'main' is already used by worktree at …` — **exit 128** |
-| 5 | `git merge --squash "$CURRENT_BRANCH"` | *"Already up to date"* — merges the branch **into itself**, exit **0** |
-| 6 | `git push origin --delete "$CURRENT_BRANCH"` | **succeeds** — the remote branch is gone |
-| 6 | `git branch -D "$CURRENT_BRANCH"` | fails, the worktree still holds it |
-
-The exit-128 step is the only one that fails, and nothing gates on it, so the run reads as success
-while `main` never received the work and the remote branch was deleted. The commit survives in exactly
-one place: the leftover worktree. **Report it and stop** — `git worktree list` names the primary
-checkout (it is the first entry), and the user can run `finish` there with `git -C <primary> …`.
-
-> 🔒 **Gate: do not run any merge, push, or branch delete until that check prints PRIMARY.**
+The direct-merge hazard remains real: in a linked worktree, `git checkout main` fails with exit 128
+because the primary checkout already holds `main`. If that failure is ignored, `git merge --squash
+"$CURRENT_BRANCH"` can report **“Already up to date”** and exit 0 while merging the branch into
+itself; deleting the remote branch can then succeed while local deletion fails because the linked
+worktree still holds it. A successful command exit is not evidence that `main` received the work.
 
 > **When no PR exists:** If context is clear (e.g., clean review completed on a feature branch), proceed with direct merge. If ambiguous, ask the user using `ask`:
 >
@@ -231,23 +225,41 @@ succeed. Do not treat the flag as proof the local branch is gone; verify it:
 git branch --list "$CURRENT_BRANCH"     # empty = gone; non-empty = something still holds it
 ```
 
-If it still exists, that is Step 0b's situation surfacing late: go to 4b, check the worktree for
-unmerged work, clear it, then delete the branch. Never `git branch -D` while you are standing on the
-branch itself — in the primary checkout too — git refuses with `cannot delete branch '…' used by
-worktree at …`; step 4's `git checkout main` is what moves you off it.
+If it still exists, inspect the worktree and clean up in Step 4b after Step 4 has selected `main`
+in the primary checkout. Never `git branch -D` while standing on the branch itself; a linked worktree
+holding `$CURRENT_BRANCH` still holds that branch until Step 4b removes the worktree.
 
 *Note: Use squash merge by default. If the project/user prefers merge commits, use `--merge`.*
 
 ### 4. Sync Local Main
 
+Run these commands in the **primary checkout**, using `git -C <primary>` when the session started in
+a linked worktree. Do not run `git checkout main` in the linked feature worktree:
+
+Before selecting `main`, inspect the primary checkout's current branch and working files:
+
 ```bash
-git checkout main || { echo "STOP: cannot check out main — not the primary worktree (Step 0b)"; exit 1; }
-git pull origin main
+git -C <primary> branch --show-current
+git -C <primary> status --porcelain
 ```
 
-A failure here is not noise to continue past: it means the merge target was never reached, and the
-next command would merge the branch into itself. Step 0b exists to catch this earlier; this guard is
-the backstop, because it is the only place the failure becomes visible.
+Do not run `checkout main` until both have been checked. If the working files are dirty, stop for
+a decision. If the primary checkout is on another branch and another person or session may be using
+it, stop for a decision too; switching branches can change that session's checkout and carry its
+unfinished edits onto `main`. Only after confirming the checkout is clean and safe to switch may
+Step 4 select `main`; never switch its branch just to make this step succeed.
+
+```bash
+git -C <primary> checkout main || { echo "STOP: primary checkout cannot select main"; exit 1; }
+git -C <primary> pull origin main
+```
+
+The primary checkout is the first entry in `git worktree list`. If this session started in a linked
+worktree and that worktree is to be removed, move subsequent work to the primary checkout **before**
+removing it. Later cleanup, branch-deletion, verification, and report commands must run there; do
+not continue from the session worktree after its directory has been removed. A failure here is not
+noise to continue past: it means the merge target was never reached and synced. Do not claim
+`SHIPPED` unless the merged PR and the primary checkout's updated `main` were both verified.
 
 ### 4b. Remove Leftover Worktrees
 
@@ -271,9 +283,13 @@ git worktree list
 > disk survives. The feature worktree is matched by no task pattern at all, and it is the one most
 > likely to hold the only copy of the work.
 
-For **each** entry that is not the primary checkout, ask whether it shipped:
+For **each** entry that is not the primary checkout, ask whether it shipped. If the current shell is
+in a linked worktree, leave it for the primary checkout **before** any cleanup that could remove
+that worktree. Later commands must run from the primary checkout, not from the removed directory.
 
 ```bash
+cd <primary>   # required before cleanup when the current shell is in a linked worktree
+
 git merge-base --is-ancestor <branch> "$FEATURE_TIP"   # 0 = shipped, 1 = unmerged work
 git log --oneline "$FEATURE_TIP..<branch>"             # what would be lost
 git -C <worktree> status --porcelain                   # uncommitted edits
@@ -348,17 +364,17 @@ When merging directly without a PR:
    > This path has no CI to fall back on, so the subagent's run is the only evidence the merge would be
    > green — "report pass/fail" without a gate means a red suite merges and the caller then claims a
    > shipped run that was never green.
-3. **Squash-merge into main**:
+3. **Squash-merge into main from the primary checkout:**
    ```bash
-   git checkout main || { echo "STOP: cannot check out main — not the primary worktree (Step 0b)"; exit 1; }
-   git merge --squash "$CURRENT_BRANCH"
-   git commit -m "feat: [plan summary]"
-   git push origin main
+   git -C <primary> checkout main || { echo "STOP: primary checkout cannot select main"; exit 1; }
+   git -C <primary> merge --squash "$CURRENT_BRANCH"
+   git -C <primary> commit -m "feat: [plan summary]"
+   git -C <primary> push origin main
    ```
    This path is where the linked-worktree failure is most destructive: without the guard, the failed
    checkout leaves you on `$CURRENT_BRANCH`, `git merge --squash "$CURRENT_BRANCH"` then answers
-   *"Already up to date"* and **exits 0**, and the commit + push publish a main that never received the
-   work. Step 0b is the gate; this `||` is the backstop.
+   *"Already up to date"* and **exits 0**, and the commit + push publish a main that never received
+   the work. Step 0b therefore keeps direct merging restricted to the primary checkout.
 4. **Delete local & remote feature branch**:
    ```bash
    git push origin --delete "$CURRENT_BRANCH"
@@ -399,5 +415,6 @@ VERDICT: BLOCKED   <reason> · nothing merged · <what is outstanding>
 - **BLOCKED** — a red gate, a conflict, a failed checkout, or unmerged work you refused to remove.
   Nothing was merged. **The caller must not claim a shipped run** and must not say the work landed.
 
-Never print SHIPPED for a merge you did not verify reached `main`. The exit-128 trap in Step 0b is
-exactly a run that reads as success while `main` received nothing.
+Never print SHIPPED for a merge you did not verify reached `main` and synced in the primary
+checkout. The linked-worktree hazard is attempting a direct local merge; an open-PR merge still
+requires separate verification that the PR merged and the primary checkout's `main` was updated.
