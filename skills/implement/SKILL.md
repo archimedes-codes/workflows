@@ -258,7 +258,7 @@ Stacked plan: `gh stack push` then `gh stack submit`. Report the PR URL(s). **Cl
 > **Never write `next` as though the work shipped** — the branch is unmerged and the card will read as
 > though a human only has to click merge.
 
-**Finish plan** — 1) **clear the session list**; 2) open the PR (the `finish` skill requires one, block format as above); 3) load `finish` to check PR status, merge to main, and complete the plan lifecycle. Plans and run records live on the card, not in the repo, so there are no repo files of this run for `finish` to delete. Anything the repo should keep (follow-ups folded into `docs/features/` or an ADR) must already be committed.
+**Finish plan** — 1) **clear the session list**; 2) open the PR if merge mode requires one (or let `finish` resolve merge mode per its Step 0, using the block format above); 3) load `finish` to check PR status or direct-merge readiness, merge to main, and complete the plan lifecycle. Plans and run records live on the card, not in the repo, so there are no repo files of this run for `finish` to delete. Anything the repo should keep (follow-ups folded into `docs/features/` or an ADR) must already be committed.
 
 ---
 
@@ -319,7 +319,7 @@ back on resume**, so a second session picks up the answer instead of asking agai
 
 ## 3. Run it
 
-Read the selected plan in full, then: Branch Setup → Baseline Check → Wave Planning → Task Dispatch Protocol → Gate → Review → PR → Finish → **Wrap up** (Step 9).
+Read the selected plan in full, then: Branch Setup → Baseline Check → Wave Planning → Task Dispatch Protocol → Gate → Review → PR → Finish. A verified SHIPPED result includes `finish`'s wrap-up/`mark_done` handoff; on a BLOCKED exit, `implement` performs Step 9 itself.
 
 The plan-selection ask above is the run's only gate (plus the wave-mode statement, which is a
 statement, not an ask). Per-task supervision stays: mark in-progress before each dispatch, complete
@@ -551,22 +551,26 @@ When every task's **Status row** reads `done` or `blocked` — read the column, 
 
 # WRAP UP — both paths (LIGHT's last step, COARSE's Step 9)
 
-`implement` owns the close. `review` runs mid-chain and must never claim; `finish` merges and reports, and does not touch the board. So after `finish` returns — and on **every** exit that ends the run — load `wrap-up` with the closing manifest. A run that ships without this leaves its card in the starting column with nobody told.
+`finish` performs the close for a verified shipped run. `review` runs mid-chain and must never claim;
+`implement` hands off to `finish` for that close and does not load `wrap-up` a second time. After
+`finish` **prints `VERDICT: SHIPPED`**, the Session is already wrapped up and `mark_done` has been
+called. On a **BLOCKED** exit, `implement` still loads `wrap-up` with the closing manifest so the
+blocker reaches the card. A shipped run without this handoff leaves its card in the starting column
+with nobody told.
+
+For the **BLOCKED** close, use this manifest. The shipped close belongs to `finish`, not to `implement`.
 
 ```
 wrap-up:
   skill:         implement
   card:          <id from the <task> block, or the spec's task: key>
-  deliverables:
-    - path: <scratch>/status.md       kind: content   key: status      spec_path: no
-    - path: <scratch>/follow-ups.md   kind: content   key: follow-ups  spec_path: no
-    - path: <scratch>/parent.md       kind: content   key: parent      spec_path: no   # COARSE only
-    - path: docs/features/<topic>.md  kind: location  key: <topic>     spec_path: no   # if written
+  deliverables:  <attach the run's status, follow-ups, parent, and other durable documents>
   claim:         yes
-  next:          "a person reviews the merge and closes the card"
+  outcome:       blocked
+  next:          "BLOCKED — <reason>; nothing merged; <outstanding>"
 ```
 
-- **Shipped** (every Status row `done`, merged) → `claim: yes`, `next` names the human's act (close the card / deploy). Do not claim a card into a completion column; `wrap-up` bounds that destination itself.
+- **Shipped** (every Status row `done`, merged) → `finish` performs the `wrap-up`/`mark_done` handoff with `claim: yes`; `implement` does not repeat it. Do not claim a card into a completion column; `wrap-up` bounds that destination itself.
 - **`finish` printed `VERDICT: BLOCKED`** → **do not claim `claim: yes` as a shipped run.** The merge did not land, so the run has not shipped and a card advanced from it tells a person work landed that did not. Pass `claim: yes` still — the Session IS over and a human must look — but the manifest's `next` must say the run is blocked and name what is outstanding, and the blocked state must already be in `follow-ups` (Step 8). **Never write `next:` as a merge that `finish` reported as not happening.** If `finish` printed no verdict line at all, treat it as BLOCKED and say so — an unstated verdict is not a pass.
 - **Blocked exit** (waves stopped by a `blocked` task, or the gate still red after 2 fix rounds) → still `claim: yes`. The flag reports *this Session*, and "waiting on a human" is exactly what the bell advertises. The blocked work must already be in `follow-ups` (Step 8) or it is lost.
 - **Mid-chain** (a wave still queued, check-in mode awaiting an answer) → do **not** wrap up. Report the gate and wait.
@@ -631,7 +635,7 @@ A wave-mode statement (`Executing SERIALLY — …`) is a statement, not an ask,
 | "Too many files for the reviewer" / "tired" / "another gate cycle" as a deferral reason | Not reasons. Name the real one (different defect class → wrong review unit) or fix it |
 | Asking "which plan?" when a `<task>` block named one | The card's `plan` artifact IS the plan and is usually the only durable copy |
 | Re-asking a fork the repo or this run already answered | `mode` comes back from the status file; `after-tasks` comes from `AGENTS.md`. Act, and name the source in one line — a silent decision is the failure the ask was avoiding |
-| Run ships, `finish` reports the merge, and the session ends there | The card never moves and `status`/`follow-ups` stay scratch-only. Load `wrap-up` (Step 9) on every exit, shipped or blocked |
+| Run ships, `finish` reports the merge, and the session ends there | The card never moves and `status`/`follow-ups` stay scratch-only. On SHIPPED, `finish` must perform the `wrap-up`/`mark_done` handoff; `implement` does not repeat it. On BLOCKED, `implement` loads `wrap-up` (Step 9) itself. |
 | Claiming a shipped run when `finish` printed `VERDICT: BLOCKED` | Nothing merged. Claim the Session — a human must look — but `next:` names the block, never a merge that did not happen |
 
 **Violating the letter of these rules is violating their spirit.** "I'll note the phase status once, it's obvious" is how four contradictory headings got written.

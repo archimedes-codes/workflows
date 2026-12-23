@@ -1,6 +1,6 @@
 ---
 name: wrap-up
-description: Use when a session's work is finished and it must hand off — attach its documents to the Task card, advance the card, and claim the Session done. Called at the end of research, specify, implement, and trees-and-branches with a closing manifest, or directly by a person ("wrap it up", "move it to approved", "we're done here then what"), or at the terminal ask of those skills.
+description: Use when a session's work is finished and it must hand off — attach its documents to the Task card, advance the card, and claim the Session done. Called at the end of research, specify, implement, finish, and trees-and-branches with a closing manifest, or directly by a person ("wrap it up", "move it to approved", "we're done here then what"), or at the terminal ask of those skills.
 ---
 
 # Wrap up a session
@@ -24,10 +24,11 @@ refused outright. The artifact checkpoint gates both doors: attach everything fi
 that matches the direction. A person's drag is never gated by the forward rule (a `board_strict` graph
 still binds it).
 
-Run this **only when this session knows a task id**, from a `<task id="tsk_…">` block or a document's
-`task:` front-matter key. No id means no card: attach nothing, skip every board step, and still call
-`mark_done` at the end — it marks the Session done and moves nothing, which is the honest outcome for a
-session whose output is a file and nothing else. Do not create a card just to have something to move.
+Run this at the end of any finishing session. A task id comes from a `<task id="tsk_…">` block or a
+document's `task:` front-matter key. No id means no card: attach nothing, skip every board step, and
+still call `mark_done` at the end — it marks the Session done and moves nothing, which is the honest
+outcome for a session whose output is a file and nothing else. Do not create a card just to have
+something to move.
 
 ## The closing manifest
 
@@ -37,7 +38,7 @@ could simply name:
 ```
 wrap-up:
   skill:         research                      # who is closing, for the checkpoint's wording
-  card:          <the id from the <task> block> # not a plan's task: key if you hold the block
+  card:          <the id from the <task> block, or empty if there is no card> # not a plan's task: key if you hold the block
   deliverables:
     - path: docs/research/<name>.md  kind: location  key: research   spec_path: yes
     - path: <scratch>/plan.md        kind: content   key: plan
@@ -91,7 +92,7 @@ card's `done-when` says.
      `<task id="tsk_…">` block is the card you were asked to close. When the id you hold came from a
      document's `task:` key or from the user and is not that block's id, this door does not carry it: your
      own Session's card moves (or nothing moves) and the requested card stays exactly where it is. Say
-     that, and say the requested card moves from the board.
+     that, and say a person must move the requested card from the board.
    - **Backward or sideways:** `move_task(space_path, task_id, <slug>)`. It is inert — it starts nothing
      (see *Facts*).
 7. **Verify**: `get_task` for a `move_task`, or the `mark_done` answer plus `get_task` for a forward claim
@@ -141,7 +142,7 @@ surprise with your name on the card.
 | "I'll ask the user instead" | If the user is present, fine, and ask. If they are away, an unclaimed session tells nobody anything; a claimed one puts the card on the board for the next person. |
 | "CI was still pending, so I closed and let CI tell them" | Pending is a state, not a pass. Close — but `next` names it: `CI still running — PR #<n>, 3 of 4 pending`. The alternative is a card that reads as shipped work sitting on a branch that later went red, which is the one outcome neither of you chose. |
 | "The card is in a review/approval lane, so it is not finished" | That line bounds the **destination** — do not send it to `done`. It says nothing about withholding the flag. |
-| "The caller's work is done but a later skill still runs" | Then this is not the wrap-up for that session. The **outermost** skill wraps up: `finish` closes a shipped run, `implement` wraps up on its blocked exits. A mid-chain skill (`review`, a grounding pass, a planner child) never calls this. |
+| "The caller's work is done but a later skill still runs" | Then this is not the wrap-up for that session. The **outermost** skill wraps up: `finish` closes a shipped run after verifying the merge, and `implement` wraps up on its blocked exits. A mid-chain skill (`review`, a grounding pass, a planner child) never calls this. |
 
 **Red flags — you are about to strand the card:**
 
@@ -313,9 +314,10 @@ as a reason to settle silently; it is not one.
 
 ## Do not
 
-- **Do not move past a missing artifact.** If you cannot attach a document (no `write_artifact` tool, a
-  refused write, or no card id), stop and tell the user which document would be lost. Do not move the card
-  so it looks finished.
+- **Do not move past a missing artifact.** If you cannot attach a document because no `write_artifact`
+  tool is available or the write is refused, stop and tell the user which document would be lost. Do not
+  move the card so it looks finished. The no-card-id case is different: attach nothing, skip the board
+  steps, and still call `mark_done` as described in the Overview.
 - **Do not author or rewrite a deliverable here.** The caller writes its documents; wrap-up attaches them.
   If a manifest names a file that does not exist, that is the caller's unfinished work — report it, do not
   compose a replacement.

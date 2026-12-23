@@ -207,9 +207,8 @@ Review the subagent's readiness report:
 > never started is BLOCKED.
 >
 > **Not green → do not merge.** Report BLOCKED with the outstanding checks and stop. The caller
-> (`implement`) reads this verdict and **must not claim the Session done** on a run that did not
-> ship — a card advanced by a red merge is worse than a card left waiting, because it tells a person
-> the work landed.
+> (`implement`) must not describe the run as shipped or claim that a merge landed. It may still close
+> the Session through `wrap-up` with `claim: yes` and a blocked `next`, as that skill requires.
 
 Once the subagent confirms the PR is clean, approved/cleared, and CI is green:
 
@@ -389,6 +388,33 @@ When merging directly without a PR:
 
 ---
 
+## Session handoff after a verified merge
+
+After either merge path has produced a verified **SHIPPED** result, load `wrap-up` and follow its
+closing-manifest procedure: attach and verify durable documents, perform the artifact checkpoint,
+then call `mark_done`. Use this manifest, adjusting `card` and `deliverables` to the documents that
+actually exist:
+
+```
+wrap-up:
+  skill:         finish
+  card:          <task id from the session, or empty if there is no card>
+  deliverables:  <attach the run's status, follow-ups, parent, and other durable documents>
+  claim:         yes
+  next:          "<branch> merged into main as <merge sha or PR url>; CI green. A person closes or deploys as appropriate."
+```
+
+This is required even when the session has no card id; in that case wrap-up closes the Session without
+a board move. `finish` itself calls `mark_done`; do not delegate that step back to `implement`.
+
+Do not call `mark_done` for a **BLOCKED** result as though the work shipped. A blocked run is handed
+back to its caller (normally `implement`) to record the blocker and perform any session close there.
+Never let the board handoff substitute for verifying the merge or syncing `main`.
+
+Report what `mark_done` actually did: the destination column it named, or plainly that the card stayed
+put and needs a person to move it. The board handoff does not prove that the merge landed; the merge
+and primary-checkout checks above remain the source of that claim.
+
 ## Summary Report
 
 Present the final confirmation to the user:
@@ -402,16 +428,15 @@ Present the final confirmation to the user:
 
 ### The verdict line — always the last thing you print
 
-`finish` **never calls `mark_done`** and never loads `wrap-up`: it merges and reports, and the board
-belongs to whoever called it. But that caller decides whether to claim by reading **your** report, so
-the verdict is part of the output contract, not a courtesy. Print exactly one of:
+The verdict reports the verified merge result, not the board handoff. Print exactly one of:
 
 ```
 VERDICT: SHIPPED   <branch> → main as <merge sha or PR url> · CI <n> SUCCESS, 0 failing
 VERDICT: BLOCKED   <reason> · nothing merged · <what is outstanding>
 ```
 
-- **SHIPPED** — the merge landed **and** the green gate passed. The caller may claim.
+- **SHIPPED** — the merge landed **and** the green gate passed. Complete the required `wrap-up` and
+  `mark_done` handoff before printing this verdict; its result does not change the merge evidence.
 - **BLOCKED** — a red gate, a conflict, a failed checkout, or unmerged work you refused to remove.
   Nothing was merged. **The caller must not claim a shipped run** and must not say the work landed.
 
