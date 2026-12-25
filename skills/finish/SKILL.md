@@ -11,26 +11,28 @@ Complete the plan lifecycle: validate the PR/branch via subagents using `check-p
 
 > ⚠️ **DISPATCH GUARD — NO MANUAL POLLING OR CODE EDITING IN MAIN AGENT**
 >
-> - **Delegate all PR validation, comment resolution, and CI watching to `general` subagents using the `check-pr` skill.**
-> - **DO NOT run repeated `sleep` / polling loops (`gh pr view --json statusCheckRollup`, `sleep 20`, etc.) in the main agent context.**
-> - The subagent handles polling, checks, and fixes internally and returns a clean, structured readiness report to the main agent.
+> - **Delegate PR inspection, comment resolution, and local verification to `general` subagents using the `check-pr` skill.**
+> - **Do not run repeated `sleep` / polling loops or automatically request another manual review.**
+> - `check-pr` performs one bounded inspection/fix pass and reports current CI/review status. The user decides whether to wait, request a review, or merge.
 
 ```
 Main Agent (Finish Orchestrator)
   │
-  ├── 0.  Determine Merge Mode (PR exists vs Direct Merge) + capture FEATURE_TIP
+  ├── 0.  Determine PR state + capture FEATURE_TIP
   │
-  ├── 0b. Select the safe worktree operation — PR path may run linked; direct merge may not
+  ├── 0b. Select the safe worktree operation — PR creation/merge may run linked; direct merge may not
+  │
+  ├── 0c. No PR: push the branch and create a PR (default)
   │
   ├── 1. PR Path: Delegate to general subagent running `check-pr`
-  │        ├── Inspect reviews, comments & threads
-  │        ├── Fix any issues & resolve threads
-  │        └── Watch CI checks to completion (no main agent polling!)
+  │        ├── Inspect reviews, comments & threads once
+  │        ├── Batch any fixes & run local verification
+  │        └── Report current CI/review status without polling for manual reviews
   │
   ├── 2. If pending human reviewers: Prompt user (ask tool)  ← opt-in key only; approval: does NOT cover it
   │
   ├── 3. Merge PR (`gh pr merge --squash --delete-branch`) — local+remote, unless a worktree holds it
-  │        ├── 🔒 GATE: PR must be TOTALLY GREEN — every check passed, none missing/queued/SKIPPED
+  │        ├── 🔒 GATE: CI green — no failing/missing/queued checks; name any allowed SKIPPED check
   │        └── confirm the LOCAL branch actually went
   │
   ├── 4. Sync local main in the PRIMARY checkout (`git -C <primary> …`)
@@ -72,7 +74,39 @@ gh pr list --head "$CURRENT_BRANCH" --state open --json number,title,url --jq '.
 ```
 
 - **PR exists** → Follow the [PR Merge Path](#pr-merge-path) (Steps 1–5).
-- **No PR exists** → Follow the [Direct Merge Path](#direct-merge-path).
+- **No PR exists → Push the branch and open a PR by default, then follow the [PR Merge Path](#pr-merge-path).**
+  Do not ask whether to open a PR and do not fall back to a direct merge. Direct merge requires an
+  explicit user instruction or a recorded standing answer choosing `merge-mode: direct`; see
+  [Direct Merge Path](#direct-merge-path).
+
+Before creating a PR, verify that the feature branch has committed changes beyond its target branch
+and that the work is ready to publish. **Never commit, stash, discard, or silently include uncommitted
+or untracked work.** If the branch has no diff beyond `main`, or its ready-to-publish changes are only
+uncommitted, report `BLOCKED` and identify what must be committed or resolved. An empty branch cannot
+produce a meaningful PR.
+
+```bash
+# From the repository containing CURRENT_BRANCH; use the correct repository per task.
+git push -u origin "$CURRENT_BRANCH"
+gh pr create --base main --head "$CURRENT_BRANCH" \
+  --title "[feature summary]" --body "$(cat <<'EOF'
+## Summary
+- [bullets]
+
+## Test plan
+- [ ] [verification steps]
+EOF
+)"
+gh pr view --json number,url
+```
+
+Capture the new `PR_NUMBER` and URL. If the branch already has a remote but no open PR, push the
+current tip and create the PR without first deleting or rewriting that remote. If pushing or PR
+creation fails, report `BLOCKED`; do not attempt a direct merge as a fallback.
+
+**Explicit direct-merge exception:** only when the user explicitly says to merge directly without a
+PR, or standing answers legally select `merge-mode: direct`, use the Direct Merge Path. Otherwise,
+the absence of an open PR always means **create a PR**.
 
 ### Step 0b: Select the safe operation for this worktree
 
@@ -91,13 +125,10 @@ toplevel, so comparing it unresolved reports **LINKED for the primary checkout**
 normal run. And do not write the fallback as `a || b && c` — that parses as `(a || b) && c`, so the
 fallback always runs and clobbers the good value.
 
-- **PRIMARY + open PR:** continue through the PR Merge Path.
-- **LINKED + open PR:** continue through the PR Merge Path. `gh pr merge` operates on the PR; it does
-  not require this worktree to check out `main`. Do not attempt a local `git checkout main` or a
-  local direct merge here. Sync the primary checkout in Step 4 instead.
-- **LINKED + no PR:** STOP. A direct merge cannot safely run from this worktree because `main` is
-  checked out in the primary worktree. Report BLOCKED and ask the user to run `finish` from the
-  primary checkout; do not delete the remote branch or attempt a local merge.
+- **PRIMARY + no open PR:** push and create a PR, then continue through the PR Merge Path.
+- **LINKED + no open PR:** push and create a PR from the linked checkout, then continue through the
+  PR Merge Path. PR creation and `gh pr merge` do not require checking out `main` here. Direct merge
+  remains unavailable from a linked checkout; sync the primary checkout in Step 4 after a PR merge.
 
 The direct-merge hazard remains real: in a linked worktree, `git checkout main` fails with exit 128
 because the primary checkout already holds `main`. If that failure is ignored, `git merge --squash
@@ -105,7 +136,10 @@ because the primary checkout already holds `main`. If that failure is ignored, `
 itself; deleting the remote branch can then succeed while local deletion fails because the linked
 worktree still holds it. A successful command exit is not evidence that `main` received the work.
 
-> **When no PR exists:** If context is clear (e.g., clean review completed on a feature branch), proceed with direct merge. If ambiguous, ask the user using `ask`:
+> **Explicit direct-merge exception:** If the user explicitly chose direct merge, or standing answers
+> legally select `merge-mode: direct`, follow the Direct Merge Path. Otherwise, never choose direct
+> merge merely because no PR exists; create a PR as specified in Step 0. Any other requested mode
+> remains ambiguous and requires the user using `ask`:
 >
 > **Two things settle this before you ask.** An inherited decision — `implement` and `review` name the
 > delivery fork in the handoff they pass down — and a standing answer in `AGENTS.md` (`merge-mode`:
@@ -133,22 +167,22 @@ worktree still holds it. A successful command exit is not evidence that `main` r
 
 ## PR Merge Path
 
-### 1. Validate & Watch PR via `check-pr` Subagent
+### 1. Validate PR via `check-pr` Subagent
 
-Dispatch a `general` subagent to execute the `check-pr` skill workflow. The subagent inspects reviews, resolves threads, applies fixes if needed, and monitors CI until terminal completion:
+Dispatch a `general` subagent to execute the `check-pr` skill's single-pass workflow. The subagent inspects reviews and comments once, batches any fixes, runs local verification, and reports current CI/review status. It must not automatically request another manual review or start a long polling loop.
 
 ```typescript
 subagent({
   agent: "general",
-  task: `Execute the check-pr workflow for PR #${PR_NUMBER} on branch ${CURRENT_BRANCH}:
-1. Inspect review decision, reviewer statuses, and unresolved review threads.
-2. If there are unresolved review comments or actionable bot feedback, fix them, run tests, commit, push, reply to comments, and resolve the threads.
-3. Watch CI checks until ALL checks reach terminal COMPLETED status (using 'gh pr checks ${PR_NUMBER} --watch' or polling inside this subagent).
-4. If any CI checks fail, investigate logs ('gh run view --log-failed'), apply fixes, push, and re-watch.
-5. Return a readiness report:
+  task: `Execute the check-pr single-pass workflow for PR #${PR_NUMBER} on branch ${CURRENT_BRANCH}:
+1. Inspect review decision, reviewer statuses, unresolved review threads, checks, and mergeability once.
+2. If actionable feedback exists, batch all fixes into one commit/push, run local verification, and reply/resolve addressed threads.
+3. Do not automatically request another review or poll for a manual review. Report current CI/review status; if checks are still pending, report their age rather than starting a long wait.
+4. Return a readiness report:
    - All review threads resolved (yes/no)
    - Review decision (APPROVED / CHANGES_REQUESTED / REVIEW_REQUIRED / null)
    - Pending human review requests (list of users/teams)
+   - Local verification results after any fixes
    - Final CI check conclusions — report EVERY check's name and conclusion, and count them. Distinguish SUCCESS from SKIPPED from NEUTRAL from a MISSING required check: a check that never ran is NOT a pass. State the numbers ("9 SUCCESS, 1 SKIPPED, 0 failing, 0 missing").
    - Mergeability status (MERGEABLE / CONFLICTING / DIRTY)
    - Final verdict: READY TO MERGE or BLOCKED (with reasons).
@@ -173,8 +207,7 @@ Review the subagent's readiness report:
   - `pending-reviewers: merge-anyway` → merge, and say in one line that you did so against a pending
     review, naming the key and the reviewer. That line is mandatory: it is the only record that the
     gate was crossed on purpose.
-  - **Key absent, or a value outside those two → ask.** Never infer this fork from `approval`, and
-    never infer it from a reviewer being a bot.
+**Explicit user override:** an explicit instruction in the current conversation, such as “just merge,” takes precedence over a pending manual-review wait and resolves Step 2 without another ask. State that the override was user-directed. This does not override failing or pending CI.
 
   Ask the user via `ask`:
   ```typescript
@@ -210,7 +243,7 @@ Review the subagent's readiness report:
 > (`implement`) must not describe the run as shipped or claim that a merge landed. It may still close
 > the Session through `wrap-up` with `claim: yes` and a blocked `next`, as that skill requires.
 
-Once the subagent confirms the PR is clean, approved/cleared, and CI is green:
+Once the subagent confirms CI is green, no unresolved actionable feedback remains, and any review gate is cleared or explicitly overridden by the user:
 
 ```bash
 gh pr merge "$PR_NUMBER" --squash --delete-branch
@@ -224,9 +257,9 @@ succeed. Do not treat the flag as proof the local branch is gone; verify it:
 git branch --list "$CURRENT_BRANCH"     # empty = gone; non-empty = something still holds it
 ```
 
-If it still exists, inspect the worktree and clean up in Step 4b after Step 4 has selected `main`
-in the primary checkout. Never `git branch -D` while standing on the branch itself; a linked worktree
-holding `$CURRENT_BRANCH` still holds that branch until Step 4b removes the worktree.
+If it still exists, inspect the worktree and clean up in Step 4b after Step 4 has moved the primary
+checkout off `main`. Never `git branch -D` while standing on the branch itself; from a linked worktree
+holding `$CURRENT_BRANCH`, Step 4 must use the primary checkout, not this worktree.
 
 *Note: Use squash merge by default. If the project/user prefers merge commits, use `--merge`.*
 
@@ -235,29 +268,13 @@ holding `$CURRENT_BRANCH` still holds that branch until Step 4b removes the work
 Run these commands in the **primary checkout**, using `git -C <primary>` when the session started in
 a linked worktree. Do not run `git checkout main` in the linked feature worktree:
 
-Before selecting `main`, inspect the primary checkout's current branch and working files:
-
-```bash
-git -C <primary> branch --show-current
-git -C <primary> status --porcelain
-```
-
-Do not run `checkout main` until both have been checked. If the working files are dirty, stop for
-a decision. If the primary checkout is on another branch and another person or session may be using
-it, stop for a decision too; switching branches can change that session's checkout and carry its
-unfinished edits onto `main`. Only after confirming the checkout is clean and safe to switch may
-Step 4 select `main`; never switch its branch just to make this step succeed.
-
 ```bash
 git -C <primary> checkout main || { echo "STOP: primary checkout cannot select main"; exit 1; }
 git -C <primary> pull origin main
 ```
 
-The primary checkout is the first entry in `git worktree list`. If this session started in a linked
-worktree and that worktree is to be removed, move subsequent work to the primary checkout **before**
-removing it. Later cleanup, branch-deletion, verification, and report commands must run there; do
-not continue from the session worktree after its directory has been removed. A failure here is not
-noise to continue past: it means the merge target was never reached and synced. Do not claim
+The primary checkout is the first entry in `git worktree list`; its branch is `main`. A failure here
+is not noise to continue past: it means the merge target was never reached and synced. Do not claim
 `SHIPPED` unless the merged PR and the primary checkout's updated `main` were both verified.
 
 ### 4b. Remove Leftover Worktrees
@@ -282,13 +299,9 @@ git worktree list
 > disk survives. The feature worktree is matched by no task pattern at all, and it is the one most
 > likely to hold the only copy of the work.
 
-For **each** entry that is not the primary checkout, ask whether it shipped. If the current shell is
-in a linked worktree, leave it for the primary checkout **before** any cleanup that could remove
-that worktree. Later commands must run from the primary checkout, not from the removed directory.
+For **each** entry that is not the primary checkout, ask whether it shipped:
 
 ```bash
-cd <primary>   # required before cleanup when the current shell is in a linked worktree
-
 git merge-base --is-ancestor <branch> "$FEATURE_TIP"   # 0 = shipped, 1 = unmerged work
 git log --oneline "$FEATURE_TIP..<branch>"             # what would be lost
 git -C <worktree> status --porcelain                   # uncommitted edits
@@ -315,9 +328,6 @@ something real is uncommitted: read it before forcing.
 
 No leftover worktrees → say so in one line and continue. That never gates the merge — **but a worktree
 holding unmerged work does: report it rather than removing it.**
-```
-
-No task worktrees → say so in one line and continue. This never gates the merge.
 
 ### 5. Clean Up Leftover Run Files & Final Report
 
@@ -343,7 +353,11 @@ Never glob-delete `docs/roadmap/*`. Each file gets its own decision, because a f
 
 ---
 
-## Direct Merge Path (No PR)
+### Direct Merge Path (Explicit Exception Only)
+
+Use this path **only** when the user explicitly requested a direct merge without a PR, or standing
+answers legally select `merge-mode: direct`. The default for “no open PR” is to push and create a PR;
+never use this section as a fallback after a failed push or `gh pr create`.
 
 When merging directly without a PR:
 
