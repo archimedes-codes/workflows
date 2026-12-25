@@ -266,30 +266,14 @@ holding `$CURRENT_BRANCH`, Step 4 must use the primary checkout, not this worktr
 ### 4. Sync Local Main
 
 Run these commands in the **primary checkout**, using `git -C <primary>` when the session started in
-a linked worktree. Do not run `git checkout main` in the linked feature worktree.
-
-**Before selecting `main`, inspect the primary checkout's current branch and working files:**
-
-```bash
-git -C <primary> branch --show-current
-git -C <primary> status --porcelain
-```
-
-Do not run `checkout main` until both have been checked. If the working files are dirty, stop for
-a decision. If the primary checkout is on another branch and another person or session may be using
-it, stop for a decision too; switching branches can change that session's checkout and carry its
-unfinished edits onto `main`. Only after confirming the checkout is clean and safe to switch may
-Step 4 select `main`; never switch its branch just to make this step succeed.
+a linked worktree. Do not run `git checkout main` in the linked feature worktree:
 
 ```bash
 git -C <primary> checkout main || { echo "STOP: primary checkout cannot select main"; exit 1; }
 git -C <primary> pull origin main
 ```
 
-The primary checkout is the first entry in `git worktree list`. If this session started in a linked
-worktree and that worktree is to be removed, move subsequent work to the primary checkout **before**
-removing it. Later cleanup, branch-deletion, verification, and report commands must run there; do
-not continue from the session worktree after its directory has been removed. A failure here
+The primary checkout is the first entry in `git worktree list`; its branch is `main`. A failure here
 is not noise to continue past: it means the merge target was never reached and synced. Do not claim
 `SHIPPED` unless the merged PR and the primary checkout's updated `main` were both verified.
 
@@ -315,13 +299,9 @@ git worktree list
 > disk survives. The feature worktree is matched by no task pattern at all, and it is the one most
 > likely to hold the only copy of the work.
 
-For **each** entry that is not the primary checkout, ask whether it shipped. If the current shell is
-in a linked worktree, leave it for the primary checkout **before** any cleanup that could remove
-that worktree. Later commands must run from the primary checkout, not from the removed directory.
+For **each** entry that is not the primary checkout, ask whether it shipped:
 
 ```bash
-cd <primary>   # required before cleanup when the current shell is in a linked worktree
-
 git merge-base --is-ancestor <branch> "$FEATURE_TIP"   # 0 = shipped, 1 = unmerged work
 git log --oneline "$FEATURE_TIP..<branch>"             # what would be lost
 git -C <worktree> status --porcelain                   # uncommitted edits

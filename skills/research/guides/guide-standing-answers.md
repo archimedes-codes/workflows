@@ -33,7 +33,7 @@ A **key** names a fork. A **value** is one of that fork's legal options, spelled
 | `delivery` | `review` Phase 8 | `open-pr`, `merge` | PR vs merge after the review loop exits |
 | `merge-mode` | `finish` Step 0 | `pr-then-merge`, `direct` | The no-open-PR branch |
 | `tracker-mirror` | `research` Phase 5, `specify`, Durable Capture | `github-issue`, `jira`, `skip` | "Create a GitHub issue and file it there?" |
-| `approval` | `specify` HARD BREAK, `research` Phase 4 | `ask`, `auto-approve` | The human approval gates |
+| `approval` | `research` Phase 4 unresolved-choice gate | `ask`, `auto-approve` | Pre-answer an investigated material choice; `auto-approve` does not itself make the choice settled |
 | `next-after-audit` | `codebase-improvement` Phase 6 | `implement`, `save`, `revise` | The audit's pipeline handoff |
 | `pending-reviewers` | `finish` Step 2 — **opt-in, never implied** | `wait`, `merge-anyway` | Merging over a pending human review |
 
@@ -167,8 +167,9 @@ tracker-mirror: github-issue
 - **Nothing verifies a value is still legal after a skill changes.** Rename a fork's value here and
   an `AGENTS.md` line holding the old one becomes row 2 of *Matching* — absent, ask, offer repair.
   That is the designed behaviour, not a leak, but it does mean a value rename costs one question.
-- **`approval: auto-approve` is genuinely risky and it is in the table.** It pre-answers `specify`'s
-  HARD BREAK and `research`'s Phase 4 stop — the two gates whose whole job is a human looking at the
-  output before it moves. That is a deliberate choice made by the repo's owner, recorded in
-  `AGENTS.md`, and version-controlled; it is not a default. `pending-reviewers` is excluded from it
-  and must be opted into by name.
+- **`approval: auto-approve` is genuinely risky and it is in the table.** It pre-answers
+  `research`'s Phase 4 stop after investigation has left a material choice unresolved. It does not
+  settle an unclear design, replace the required problem/solutions/trade-offs explanation, or
+  pre-answer `specify`'s recommendation-first handoff or `review`'s delivery fork. That is a deliberate
+  choice made by the repo's owner, recorded in `AGENTS.md`, and version-controlled; it is not a
+  default. `pending-reviewers` is excluded from it and must be opted into by name.

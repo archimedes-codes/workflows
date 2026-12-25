@@ -279,7 +279,7 @@ done
 ```
 Nothing found and the card names no plan → ask for the feature branch instead.
 
-## 2. Ask which plan
+## 2. Resolve the plan without re-asking
 
 **Ask only when the plan is genuinely ambiguous.** A named plan is not ambiguous, and asking about it
 is the most common re-ask in the pipeline — the card already named it, `specify` already got it
@@ -314,9 +314,8 @@ back on resume**, so a second session picks up the answer instead of asking agai
 
 Read the selected plan in full, then: Branch Setup → Baseline Check → Wave Planning → Task Dispatch Protocol → Gate → Review → PR → Finish. A verified SHIPPED result includes `finish`'s wrap-up/`mark_done` handoff; on a BLOCKED exit, `implement` performs Step 9 itself.
 
-The plan-selection ask above is the run's only gate (plus the wave-mode statement, which is a
-statement, not an ask). Per-task supervision stays: mark in-progress before each dispatch, complete
-immediately after.
+Plan selection is not an approval gate: a card, handoff, or unique executable plan is enough to
+proceed. Per-task supervision stays: mark in-progress before each dispatch, complete immediately after.
 
 ---
 
@@ -501,11 +500,7 @@ The orchestrator never edits source. **Roles:** that dispatch is the orchestrato
 
 Fan the wave's branches in, in plan order, one merge per task, so every task stays its own commit (*Running a wave* step 4 has the exact `--is-ancestor` and `git diff HEAD^1 HEAD` checks). Then run the **baseline command** once on the integrated tree, verbosely, and require a non-zero pass count.
 
-Judge against the recorded baseline. Green means every command in the required final gate passes; only **new** failures require Step 7. An unrelated failure already present in the baseline is recorded and does not independently block delivery, but it must never be described as a green gate or hidden in the PR/close report. New failures → Step 7 and reopen the affected tasks.
-
-If every remaining failure is an accepted old-baseline failure and there are no new failures, the wave may proceed without claiming a green gate: keep each failed command and its baseline match visible in the wave result and PR/close report, mark each task `done <hash>` in the status file and session list, add one Changelog line per task, remove the worktrees, delete the task branches, and start the next wave. Any new or unaccepted failure instead follows Step 7.
-
-On green, mark each task `done <hash>` in the status file and session list, add one Changelog line per task, remove the worktrees, delete the task branches (git refuses the reverse order), and start the next wave.
+Judge against the recorded baseline. Green means every command in the required final gate passes; only **new** failures require Step 7. An unrelated failure already present in the baseline is recorded and does not independently block delivery, but it must never be described as a green gate or hidden in the PR/close report. New failures → Step 7 and reopen the affected tasks. On green, mark each task `done <hash>` in the status file and session list, add one Changelog line per task, remove the worktrees, delete the task branches (git refuses the reverse order), and start the next wave.
 
 Complete a session-list entry only when its Status row reads `done <hash>`.
 
@@ -522,7 +517,10 @@ A red gate is a fan-in failure, and the fix is parallel too.
 
 ## Step 8 — Ship the record, not just the code
 
-When every task's **Status row** reads `done` or `blocked` — read the column, never the session list — run `review`, then `finish`. Before the last commit, write `follow-ups.md` to scratch and attach it to the card as `follow-ups` (a content attachment: the file is scratch-only, so the card holds its contents). Anything deliberately not fixed must be on the card, or it is lost when the run ends. Fold its durable content into `docs/features/` or an ADR before ship, because the card and scratch are not part of the repo. Blocked tasks go into the follow-ups file.
+When every task's **Status row** reads `done` or `blocked` — read the column, never the session list —
+run `review`, then follow the settled `after-tasks`/`delivery` decision. For `review-loop` /
+`open-pr`, open the PR, measure CI, and perform implement's wrap-up; load `finish` only when
+merge/finish was explicitly selected. Before the last commit, write `follow-ups.md` to scratch and attach it to the card as `follow-ups` (a content attachment: the file is scratch-only, so the card holds its contents). Anything deliberately not fixed must be on the card, or it is lost when the run ends. Fold its durable content into `docs/features/` or an ADR before ship, because the card and scratch are not part of the repo. Blocked tasks go into the follow-ups file.
 
 **"Must be on the card" is a record requirement, not permission to defer.** A card is permanent — there is no delete verb — so filing is a cost, not a neutral act. Triage every unfixed finding **before** writing it down.
 

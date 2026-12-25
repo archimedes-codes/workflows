@@ -112,8 +112,8 @@ investigation rather than automatically asking or automatically running a broad 
    [Durable Capture](guides/guide-durable-capture.md). Never derive it from `git remote`.
 5. **Read `## Standing answers`** if the file has one, and hold the registry in
    [Standing Answers](guides/guide-standing-answers.md). Two of its keys fire in this skill:
-   `approval` at the Phase 4 hard stop, and `tracker-mirror` at Phase 5's mirror question. The rest of
-   the registry belongs to `implement`, `review` and `finish` — do not act on a key you do not own.
+   `approval` at the Phase 4 unresolved-choice gate, and `tracker-mirror` at Phase 5's mirror question.
+   The rest of the registry belongs to `implement`, `review` and `finish` — do not act on a key you do not own.
 
 ---
 
@@ -177,9 +177,8 @@ tool calls in one message. Do NOT use the `tasks` array. Parallel calls issued f
 execute simultaneously and each gets its own visible UI block. Quick depth is simply one call.
 
 Never ask the user how to run the angles. There is no case where serial beats parallel here: the
-angles are independent by construction (Phase 1), and the one legitimate want behind serial — steer
-between steps — is what the Phase 4 hard stop is for, one round later and with every angle's findings
-in hand rather than one.
+angles are independent by construction (Phase 1). An explicit user instruction outranks that default;
+otherwise investigate and resolve the question without polling the user between steps.
 
 **The one exception is an explicit user instruction.** The rule forbids *polling* the user for a
 decision you can make, not overriding your default at their direction:
@@ -227,7 +226,10 @@ timeout, skip the angle, record the gap.
 
 Present the findings with a clear recommendation. **If the recommendation is clear, proceed to Phase 5; do not call `ask` merely to select the recommended option.** If you are unsure, dispatch focused research on the unresolved choice. If that research still leaves a material choice unresolved, explain the problem, solutions, and trade-offs in plain language before calling `ask`.
 
-> **Standing answer:** `AGENTS.md` holding `approval: auto-approve` also pre-answers this gate; say which key you acted on. `tracker-mirror` remains a separate delivery choice.
+> **Standing answer:** after investigation leaves a material choice unresolved, `AGENTS.md` holding
+> `approval: auto-approve` pre-answers the selection; explain the problem, solutions, and trade-offs
+> first, then act and name the key in one line. It does not skip that explanation. `tracker-mirror`
+> remains a separate delivery choice.
 
 ```markdown
 ## Research Draft
@@ -244,10 +246,10 @@ Present the findings with a clear recommendation. **If the recommendation is cle
 ask({
   questions: [{
     id: "research-next",
-    question: "<The remaining decision and the recommended option>",
+    question: "<The remaining material choice — name the solutions and trade-offs already explained>",
     options: [
-      { label: "Follow the recommendation — <specific action>" },
-      { label: "Choose a different option — <specific alternative>" },
+      { label: "<Option A — concrete action and its trade-off>" },
+      { label: "<Option B — concrete action and its trade-off>" },
       { label: "Targeted deep-dive on <named gap>" },
       { label: "Reframe the question" }
     ]
@@ -256,11 +258,31 @@ ask({
 ```
 
 **Compose rules:**
-- Each `ask` option is a single, independent choice. Do not describe options as combinable or ask the user to select more than one.
-- Only offer an action that can run in the current session. If a board handoff is not available, omit it rather than substituting an unrelated board operation.
-- **No card → drop "to the card" from the first option's label** ("Write the report — done"), since the attach step cannot run; Phase 5's no-card branch covers it.
-- **"Just talk" is a real answer, not a stall.** It writes nothing. Do not quietly write the report, and do not keep going into planning because the findings "obviously" imply one.
-- **No option here loads another skill.** If the user asks for a spec or a plan, say the report path is the handoff and that a session started from the card picks it up; offer to name the next step in the report's Gaps section. Do not load `specify` or `implement`.
+- **Name any deep-dive option from the actual unresolved gap, not from this file.** Do not use a
+  deep-dive option merely to defer a material choice. A separate “hand it forward” option is allowed
+  only after the report is delivered: call
+  `list_board(space_path)` — `space_path` is your working directory, pass your cwd, do not
+  reconstruct it — and take as the destination **the next stage row after the card's current one**
+  (rows come back in board order, and an unconfigured board's next step is `sort_order + 1`); the
+  card's own stage is in the `<task stage="…">` attribute. The rows carry no edge data, so this is the
+  *likely* destination, not a proven one — say "hand it forward" and let `mark_done`'s answer name
+  where it actually landed. Never print the word "Approved" at the user — column
+  **labels are owner-editable per Space** (the `approved` slug has shipped as "Approved", "Ready for
+  Build", "Groomed"), and the option must say what the user will actually see. If the card's stage is
+  already the last parking lane before work starts, name the destination the arrows lead to anyway —
+  do not turn the option into "move the card to where it already is".
+- **"Hand it forward" only when a `<task id="tsk_…">` block was found** — an option that cannot run is
+  a dead control. It composes with "Write the report" (delivering is a prerequisite, not an alternative).
+- **No card → drop "to the card" from the first option's label** ("Write the report — done"), since the
+  attach step cannot run; Phase 5's no-card branch covers it.
+- **"Hand it forward" does NOT compose with "Just talk"** — that continues work in *this* session; the
+  move ends it. If both come back selected, ask once which was meant. Do not resolve it by picking one
+  silently.
+- **"Just talk" is a real answer, not a stall.** It writes nothing. Do not quietly write the report, and
+  do not keep going into planning because the findings "obviously" imply one.
+- **No option here loads another skill.** If the user asks for a spec or a plan, say the report path is
+  the handoff and that a session started from the card picks it up; offer to name the next step in the
+  report's Gaps section. Do not load `specify` or `implement`.
 
 ## Phase 5: Deliver (after proceeding or answering)
 
@@ -280,7 +302,9 @@ wrap-up:
 |---|---|
 | **Write the report and attach it** (default, research-only) | 1. Write the report to `docs/research/<descriptive-name>.md` (front-matter below). **Do NOT re-print it — the draft was already shown.** 2. Offer the tracker mirror — the ask in [Durable Capture](guides/guide-durable-capture.md); skip when no tracker was found. 3. Load `wrap-up` with the manifest above. It tracks the file, attaches the path as `research`, sets `spec_path`, checkpoints, and calls `mark_done`. **Then stop unless the explicit approved-slice implementation exception applies.** |
 | **Just talk** | **Stop.** Say one line — findings are above, I'm here. Write nothing, wrap up nothing. The user drives from here, and the Session stays open: no `wrap-up`, no `mark_done`. |
+| **Hand it forward** (research-only) | Same as the default — the deliverable *is* the handoff, and forward out of this column is `mark_done`, which `wrap-up` calls. `move_task` is only for a backward or sideways move, and it starts nothing. **Then stop unless the explicit approved-slice implementation exception applies.** |
 | **Targeted deep-dive** | Dispatch more researchers on the named gaps → re-synthesise → Phase 4 |
+| **Add a dimension** | Dispatch a new angle → re-synthesise → Phase 4 |
 | **Reframe** | Back to Phase 0 with the revised question |
 
 Report front-matter (always):
@@ -338,10 +362,11 @@ Look for the existing plan and branch on its front-matter `status`. **If the inv
   ```
   Mirror or revise → do it, then `wrap-up`. No action → stop without writing. **If the user already approved this design in the current conversation, skip this optional next-step ask.** If implementation was also requested, follow The hard gate’s direct `specify` → `implement` handoff; otherwise use the normal research-only handoff.
 - **`status: committed`** (a plan exists) → do not re-run the design flow, do not offer to plan, and do
-  not approve anything: approval is `specify`'s HARD BREAK, in its own session. Offer `Revise the design`
+  not approve anything: a committed plan already exists; `specify` will refine it using its
+  recommendation-first handoff. Offer `Revise the design`
   / `Mirror to the tracker` / `No action for now`, say where the plan lives, and end on `wrap-up`.
   **Exception:** if the user explicitly said to implement this already-approved slice now, follow the
-  direct `specify` → `implement` handoff in **The hard gate** instead of the optional next-step ask.
+  direct `specify` → `implement` handoff instead of the optional next-step ask.
 
 ## B1. Settle the domain language first
 
@@ -424,11 +449,14 @@ steps above — the doc is the same file, and `write_artifact` upserts the path.
 
 > 🚫 **No code or implementation until the design is settled.** A clear recommendation counts as settled; a material unresolved choice does not.
 
-After the design is settled this skill still does not implement on its own, and it does not write the plan. **Exception: when the user explicitly said to implement/build this approved slice now, hand the approved design directly to `specify` lightweight mode in this same session and then to `implement`; do not force another session merely to repeat that confirmation.** Otherwise it writes its own document and loads `wrap-up` to attach it and close the Session. The next decision point belongs to another skill in another session —
-`specify`'s HARD BREAK, or `implement`'s one-time consent question (autonomous vs check-in) — reached by
-starting that session from the card. Only an explicit confirmation from the user — or one of those — ever
-leads to implementation work. This is the one rule that survives every restructuring of this skill,
-because every failure mode it prevents is a session that got confident and kept going.
+After the design is settled this skill does not implement or write the plan on its own. **Exception:
+when the user explicitly said to implement/build this approved slice now, hand the approved design
+directly to `specify` lightweight mode in this same session and then to `implement`; do not force
+another session merely to repeat that confirmation.** Otherwise it writes its own document and loads
+`wrap-up` to attach it and close the Session. A later session started from the card may plan or execute
+the work; an explicit implementation request in this session instead propagates directly through
+`specify` → `implement`. This preserves the settled-design boundary without inventing another
+confirmation gate.
 
 **`wrap-up` is where this session ends when no explicit implementation handoff was requested.** It is the only skill loaded at the end of research-only work. It owns the closing mechanics — attach, verify, checkpoint, `mark_done`, report what the answer said — so this skill states what it produced and stops. Call it **after** the writes, never instead of them, and never on a branch that wrote nothing ("just talk", a design abandoned before approval).
 
@@ -490,6 +518,8 @@ Report skeleton: [Report Template](assets/research-report-template.md).
 - **Follow established patterns** in existing codebases.
 - **Scale detail to complexity** — a few sentences if simple, more if nuanced.
 - **Capture decisions and terminology inline** — don't batch, don't skip, don't force.
-- **One writer for the plan.** This skill never writes the plan, to scratch, to the card, or to the repo. `specify` does, normally in its own session and directly after an explicit approved-slice implementation request.
+- **One writer for the plan.** This skill never writes the plan, to scratch, to the card, or to the repo.
+  `specify` does, normally in a session started from the card and directly in this session after an
+  explicit approved-slice implementation request.
 - **Repo for reports, card for plans.** A research report or design doc goes in `docs/research/` and the card holds its path. A plan goes on the card only.
 - **End research-only sessions cleanly.** For research-only work, write the document, then `wrap-up` — nothing else. Loading the next skill without an explicit implementation request turns one run into multiple unapproved documents.
