@@ -501,7 +501,11 @@ The orchestrator never edits source. **Roles:** that dispatch is the orchestrato
 
 Fan the wave's branches in, in plan order, one merge per task, so every task stays its own commit (*Running a wave* step 4 has the exact `--is-ancestor` and `git diff HEAD^1 HEAD` checks). Then run the **baseline command** once on the integrated tree, verbosely, and require a non-zero pass count.
 
-Judge against the recorded baseline. Green means every command in the required final gate passes; only **new** failures require Step 7. An unrelated failure already present in the baseline is recorded and does not independently block delivery, but it must never be described as a green gate or hidden in the PR/close report. New failures → Step 7 and reopen the affected tasks. On green, mark each task `done <hash>` in the status file and session list, add one Changelog line per task, remove the worktrees, delete the task branches (git refuses the reverse order), and start the next wave.
+Judge against the recorded baseline. Green means every command in the required final gate passes; only **new** failures require Step 7. An unrelated failure already present in the baseline is recorded and does not independently block delivery, but it must never be described as a green gate or hidden in the PR/close report. New failures → Step 7 and reopen the affected tasks.
+
+If every remaining failure is an accepted old-baseline failure and there are no new failures, the wave may proceed without claiming a green gate: keep each failed command and its baseline match visible in the wave result and PR/close report, mark each task `done <hash>` in the status file and session list, add one Changelog line per task, remove the worktrees, delete the task branches, and start the next wave. Any new or unaccepted failure instead follows Step 7.
+
+On green, mark each task `done <hash>` in the status file and session list, add one Changelog line per task, remove the worktrees, delete the task branches (git refuses the reverse order), and start the next wave.
 
 Complete a session-list entry only when its Status row reads `done <hash>`.
 

@@ -256,29 +256,11 @@ ask({
 ```
 
 **Compose rules:**
-- **Name that third option from the board, not from this file.** Call
-  `list_board(space_path)` — `space_path` is your working directory, pass your cwd, do not
-  reconstruct it — and take as the destination **the next stage row after the card's current one**
-  (rows come back in board order, and an unconfigured board's next step is `sort_order + 1`); the
-  card's own stage is in the `<task stage="…">` attribute. The rows carry no edge data, so this is the
-  *likely* destination, not a proven one — say "hand it forward" and let `mark_done`'s answer name
-  where it actually landed. Never print the word "Approved" at the user — column
-  **labels are owner-editable per Space** (the `approved` slug has shipped as "Approved", "Ready for
-  Build", "Groomed"), and the option must say what the user will actually see. If the card's stage is
-  already the last parking lane before work starts, name the destination the arrows lead to anyway —
-  do not turn the option into "move the card to where it already is".
-- **"Hand it forward" only when a `<task id="tsk_…">` block was found** — an option that cannot run is
-  a dead control. It composes with "Write the report" (delivering is a prerequisite, not an alternative).
-- **No card → drop "to the card" from the first option's label** ("Write the report — done"), since the
-  attach step cannot run; Phase 5's no-card branch covers it.
-- **"Hand it forward" does NOT compose with "Just talk"** — that continues work in *this* session; the
-  move ends it. If both come back selected, ask once which was meant. Do not resolve it by picking one
-  silently.
-- **"Just talk" is a real answer, not a stall.** It writes nothing. Do not quietly write the report, and
-  do not keep going into planning because the findings "obviously" imply one.
-- **No option here loads another skill.** If the user asks for a spec or a plan, say the report path is
-  the handoff and that a session started from the card picks it up; offer to name the next step in the
-  report's Gaps section. Do not load `specify` or `implement`.
+- Each `ask` option is a single, independent choice. Do not describe options as combinable or ask the user to select more than one.
+- Only offer an action that can run in the current session. If a board handoff is not available, omit it rather than substituting an unrelated board operation.
+- **No card → drop "to the card" from the first option's label** ("Write the report — done"), since the attach step cannot run; Phase 5's no-card branch covers it.
+- **"Just talk" is a real answer, not a stall.** It writes nothing. Do not quietly write the report, and do not keep going into planning because the findings "obviously" imply one.
+- **No option here loads another skill.** If the user asks for a spec or a plan, say the report path is the handoff and that a session started from the card picks it up; offer to name the next step in the report's Gaps section. Do not load `specify` or `implement`.
 
 ## Phase 5: Deliver (after proceeding or answering)
 
@@ -298,9 +280,7 @@ wrap-up:
 |---|---|
 | **Write the report and attach it** (default, research-only) | 1. Write the report to `docs/research/<descriptive-name>.md` (front-matter below). **Do NOT re-print it — the draft was already shown.** 2. Offer the tracker mirror — the ask in [Durable Capture](guides/guide-durable-capture.md); skip when no tracker was found. 3. Load `wrap-up` with the manifest above. It tracks the file, attaches the path as `research`, sets `spec_path`, checkpoints, and calls `mark_done`. **Then stop unless the explicit approved-slice implementation exception applies.** |
 | **Just talk** | **Stop.** Say one line — findings are above, I'm here. Write nothing, wrap up nothing. The user drives from here, and the Session stays open: no `wrap-up`, no `mark_done`. |
-| **Hand it forward** (research-only) | Same as the default — the deliverable *is* the handoff, and forward out of this column is `mark_done`, which `wrap-up` calls. `move_task` is only for a backward or sideways move, and it starts nothing. **Then stop unless the explicit approved-slice implementation exception applies.** |
 | **Targeted deep-dive** | Dispatch more researchers on the named gaps → re-synthesise → Phase 4 |
-| **Add a dimension** | Dispatch a new angle → re-synthesise → Phase 4 |
 | **Reframe** | Back to Phase 0 with the revised question |
 
 Report front-matter (always):
