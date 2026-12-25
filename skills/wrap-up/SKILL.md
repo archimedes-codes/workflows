@@ -142,7 +142,7 @@ surprise with your name on the card.
 | "I'll ask the user instead" | If the user is present, fine, and ask. If they are away, an unclaimed session tells nobody anything; a claimed one puts the card on the board for the next person. |
 | "CI was still pending, so I closed and let CI tell them" | Pending is a state, not a pass. Close — but `next` names it: `CI still running — PR #<n>, 3 of 4 pending`. The alternative is a card that reads as shipped work sitting on a branch that later went red, which is the one outcome neither of you chose. |
 | "The card is in a review/approval lane, so it is not finished" | That line bounds the **destination** — do not send it to `done`. It says nothing about withholding the flag. |
-| "The caller's work is done but a later skill still runs" | Then this is not the wrap-up for that session. The **outermost** skill wraps up: `finish` closes a shipped run after verifying the merge, and `implement` wraps up on its blocked exits. A mid-chain skill (`review`, a grounding pass, a planner child) never calls this. |
+| "The caller's work is done but a later skill still runs" | Then this is not the wrap-up for that session. The **outermost** skill wraps up: `finish` after a shipped merge, `implement` after PR-only or blocked delivery, and `wrap-up` for research-only/standalone sessions. A mid-chain skill (`research`, `specify`, `review`, a grounding pass, or a planner child) never calls this when another skill remains in the same explicit run. |
 
 **Red flags — you are about to strand the card:**
 
@@ -253,7 +253,7 @@ in this order, and name the controls the way the UI names them:
 > 3. **Click the arrow pill on the card**. It is labelled with the next column's name, which
 >    you read from `list_board` in step 5 (quote the real label; never guess it). That click
 >    moves the card and starts a **fresh Session** on it, which loads that column's launch
->    Skill and reads the card's artifacts.
+>    Skill and reads the card's artifacts. **If the user explicitly requested implementation in the current session, do not call `wrap-up` mid-chain; follow the explicit `specify` → `implement` handoff instead.**
 
 ### Any other stage
 
@@ -330,5 +330,4 @@ as a reason to settle silently; it is not one.
 - Do not move to a completion stage on your own initiative. This bounds the destination you may pick; it
   is not a licence to skip `mark_done` when your session's own work is finished.
 - Do not assume a slug. Read it from `list_board`.
-- Do not wrap up mid-chain. A skill that still has work to hand to a later skill in the same session
-  (`review` inside an `implement` run) is not finished — the outermost skill calls this one.
+- Do not wrap up mid-chain. A skill that still has work to hand to a later skill in the same session (`specify` inside an explicit implementation run, or `review` inside `implement`) is not finished. **The outermost skill owns the single wrap-up:** `finish` after a shipped merge, `implement` after a PR-only or blocked exit, and `wrap-up` directly only for research-only or standalone sessions.

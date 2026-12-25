@@ -13,7 +13,7 @@ design in chat; it deliberately writes no plan so that one skill owns one docume
 the spec and the plan arrive together from you rather than being authored by two skills that would
 each phrase the same decisions differently.
 
-**Write for a dumb agent.** The executing agent has no memory of your conversation, no knowledge of intent, and no ability to infer what you meant. Every task must be self-contained and complete enough that a capable but context-free agent can execute it without guessing. If something is ambiguous, spell it out. If something could be done multiple ways, specify which way. Leave nothing to interpretation.
+Write for a capable agent. The executing agent has no memory of your conversation, so preserve the intent, constraints, and acceptance criteria it cannot infer. Do not turn every design option into a prescribed implementation: name exact paths and signatures only where the tree confirms them or where a public contract must stay stable. Leave genuine ambiguity as `UNVERIFIED` and route it back instead of guessing.
 
 ## Where the plan lives
 
@@ -39,11 +39,22 @@ each phrase the same decisions differently.
 
 ## Invocation Modes
 
-This skill runs in one of two modes. The mode is chosen by an **explicit marker in the invoking text** — never inferred from the filesystem.
+This skill runs in one of three modes. The mode is chosen by an **explicit marker in the invoking text** — never inferred from the filesystem. **For an already-approved cohesive slice, the phrases `implement this now`, `build it now`, or `do this without more planning rounds` select lightweight mode directly; no magic marker is required.**
+
+### Lightweight vertical-slice mode
+
+Entered when the invoking text contains the exact marker `LIGHTWEIGHT VERTICAL SLICE`, **or** when it contains an explicit request to implement/build an already-approved cohesive slice now (for example, `implement this now`) with no request for further planning rounds. Use this for one cohesive feature whose storage, API, controller, and UI must land and be verified together; do not use it to avoid an unsettled design, skip tests, or bypass review/approval.
+
+- Ground the real tree inline or in **one grounding round**. That round may dispatch one researcher per independent area concurrently; it does not require serial research phases. Confirm the paths and public contracts that matter; mark anything unconfirmed `UNVERIFIED`.
+- Write **one short plan**, normally well under 100 lines: the approved intent and non-obvious decisions, an end-to-end slice with its files, steps, tests, acceptance criteria, and exact verification commands.
+- Keep the slice as **one commitable task** when it fits one implementation context. Split only at real dependency or context boundaries; do not manufacture per-layer tasks merely to create a plan.
+- Use one compact task with a required two-part parallelisation block: `## Parallelisation` containing `**Verdict:** SERIAL — one cohesive serial slice`, plus the task line `**Parallel:** none — one cohesive serial task`. Both parts are mandatory; omitting either returns `NEEDS_CONTEXT`. Keep its `Context`, `Files`, `What to implement`, `Steps`, `Acceptance criteria`, and plan-level `Verification` concise but present. If there is genuinely more than one task, include the normal per-task wave lines before `implement` can run a wave.
+- Start with **one reviewer pass**, scoped to the plan's referenced files, direct callers/imports, build configuration, and parallelisation constraints. Further rounds are only for actionable findings, for at most **three total rounds**; cosmetic rewrites and whole-repo re-reads are not a reason to prolong planning. Critical findings route back to research or the full planner rather than being waved through. Attach once after the final reviewer pass (and after each subsequent substantive revision), then approve using the normal card rules below.
+- All existing verification, implementation review, and PR gates remain in force. Lightweight describes the **plan**, not the testing or review of the code.
 
 ### Standalone mode (default)
 
-The behavior described in the rest of this document, unchanged: read the input → **ground (`researcher`, or inline if dispatched)** → **write the spec section** → write the plan → reviewer vet (max 3 rounds) → **HARD BREAK** → `ask` → optionally load the `implement` skill. Use when a user or entry skill loads `specify` directly.
+The behavior described in the rest of this document, unchanged: read the input → **ground (dispatch `researcher` when available; ground inline otherwise)** → **write the spec section** → write the plan → reviewer vet (max 3 rounds) → **HARD BREAK** → `ask` → optionally load the `implement` skill. Use when a user or entry skill loads `specify` directly without selecting lightweight mode.
 
 There is **one** approval gate — the HARD BREAK — and it covers the whole document, spec and plan
 together. Section-by-section design approval already happened upstream, in `research` Path B; asking
@@ -167,10 +178,10 @@ than writing a confident path you never opened.
 
 ## Parallelisation
 
-**Seek waves. SERIAL is the finding, not the default.** `implement` runs a PARALLEL plan with one
+For multi-task plans, **seek waves. SERIAL is the finding, not the default.** `implement` runs a PARALLEL plan with one
 child per task in its own worktree, so a plan that could have been two waves and is written as one
 long serial chain costs real wall-clock time — and the cost is invisible, because a serial plan
-completes correctly and nothing reports the parallelism that was left on the table.
+completes correctly and nothing reports the parallelism that was left on the table. **For one cohesive task or lightweight vertical-slice plan, skip the wave search and emit `**Parallel:** none — one cohesive serial task`. Do not split a feature into artificial tasks just to force parallelism.**
 
 So write the tasks first, then **actively look for the largest set that clears all six gates**, before
 reaching for the SERIAL verdict. Three places a hidden wave usually is:
@@ -195,9 +206,7 @@ parallel.
 Decide this while writing the plan, not after. Emit a `## Parallelisation` verdict and a
 `**Parallel:**` line on **every** task — those two are all `implement` reads.
 
-**Consumed mode exception:** a consumed-mode plan contains exactly one task, so it has nothing to parallelise
-with. Write `## Parallelisation` with a `SERIAL` verdict (one task cannot be a wave) and emit no `**Parallel:**`
-line. Parallelism in a COARSE run happens **between tasks**, in the wave grouping `implement` owns.
+**Consumed-mode parallelisation:** write `## Parallelisation` with `**Verdict:** SERIAL — one consumed task` and the task line `**Parallel:** none — one consumed serial task`. `implement` requires both the verdict section and the task line to execute the plan.
 
 Test each candidate wave against ALL SIX gates. A task joins a wave only if it clears every one; a task that clears none runs alone (which does not disqualify the tasks that do clear them).
 
@@ -212,14 +221,14 @@ Test each candidate wave against ALL SIX gates. A task joins a wave only if it c
 
 Consult **[Parallelisation Guide](guides/guide-parallelisation.md)** for worked wave/serial examples, the near-miss checklist, and how to word each `**Parallel:**` line.
 
-**State the verdict even when it is SERIAL — with the reason.** A plan with no verdict is read by `implement` as SERIAL anyway; the difference is that a reason tells the next reader whether serial was decided or merely assumed.
+**State the verdict even when it is SERIAL — with the reason.** A missing `## Parallelisation` section or task `**Parallel:**` line returns `NEEDS_CONTEXT`; it is not silently treated as serial.
 
 ## Document Format
 
 Write **one document** to `<scratch>/plan.md`, then attach it to the card as `plan`, containing **both** sections, in this order: the spec (WHAT/WHY), then the
 plan (HOW-IN-ORDER). The spec section **survives** — it is not replaced by the plan. One file, one
 writer, both documents, so a later session can read the design decision without reconstructing it from
-a task list.
+Lightweight vertical-slice mode may use the shorter contract above instead of this template. **It must still produce an executable LIGHT plan:** one compact task with the required `## Parallelisation` serial verdict and `**Parallel:** none` line, or a complete multi-task plan with the normal verdict and wave lines. An outline without task metadata is not executable by `implement`.
 
 If a `status: approved` spec already exists, keep its body verbatim and append the plan; only revise
 spec text the user asks you to change. …unless consumed mode names a different `target:` — then write
@@ -317,7 +326,7 @@ Full protocol, failure handling, and the child dispatch wording live in the **im
 
 ## After the Doc is Written
 
-**Attach first.** The moment the plan is written to `<scratch>/plan.md`, attach it to the card as `plan` (see *Standalone mode* below), *before* the reviewer runs. A reviewer or session that dies after this point then leaves the card holding the plan, not only a scratch file. Re-attach after each reviewer round.
+**Attach first, but only after the reviewer pass for lightweight plans.** Plans are not committed; they are card artifacts. In standalone full-planner mode, attach the moment the plan is written to `<scratch>/plan.md`, *before* the reviewer runs, so a crash leaves the card holding the plan. Re-attach after substantive reviewer revisions; cosmetic rounds do not require another attach/verify cycle. The card copy is the durable copy when a session ends.
 
 Dispatch the **reviewer subagent** to review the whole document — the spec section and the plan:
 
@@ -330,7 +339,7 @@ SPEC section: is the stated design actually implementable in this codebase? Are 
 
 PLAN section: this is NOT a review of the file as a document — it is a review of the plan against the actual codebase that will be modified. Read every file the plan references (creates, modifies, tests). Read any additional files needed to verify the plan is correct: existing interfaces, types, imports, dependencies, build configs, and related modules. Report anything the plan should do differently: missing files, wrong paths, incorrect signatures, overlooked edge cases, integration gaps, or anything the executing agent would get wrong. Also check the `## Parallelisation` verdict: for every task you are told is in a wave, verify its `Files:` list is genuinely disjoint from each sibling's — including shared registration points, fixtures, and lockfiles that a task's test command may touch without naming.
 
-If you need to read the whole codebase to be sure, do it. The plan will be executed verbatim by an agent with no context — leave no stone unturned."
+If you need to verify a public contract or integration point, read the referenced files and their direct callers/imports. Do not expand into a whole-codebase study for a short plan; missing metadata or a concrete integration defect returns `NEEDS_CONTEXT` instead."
 })
 ```
 
@@ -345,17 +354,17 @@ its twin, a claim that was true of the old text). Do not re-litigate findings th
 resolved, and do not spend the final round on fixes that then go unvetted: if you edit after the last
 round, say in your report that those edits were not reviewed.
 
-**Standalone mode only — attach the plan first.** Plans are not committed; they are card artifacts. This
-attach happens here rather than being left to `wrap-up`, because the HARD BREAK question tells the user the
-plan *is* on the card — and `wrap-up` re-verifies it at the end regardless. Attach the whole document before anything else: `write_artifact(task_id, key: "plan", markdown: <the whole doc as written, spec section included>)`, then `get_artifact` to confirm it landed. The card id is the doc's `task:` key, or the `<task>` block forwarded to you. Re-attach after every reviewer round. The upsert replaces the whole artifact, so if the card already holds a `plan` from an earlier run, read it with `get_artifact` first and refine it rather than replacing it. Because you write spec and plan into one file, the `plan` artifact is the copy that carries both: attach the whole document, not the plan section alone. If an earlier `research` run attached a `spec` or `research` artifact, leave those keys alone: they are the evidence trail, and `plan` is the deliverable. Do not collapse two keys into one. Do not set `spec_path` to the scratch file; if the card's `spec_path` already names a `docs/roadmap/` path, clear it with `edit_task(task_id, spec_path: null)`. No `write_artifact` tool, or no card id → say once that the plan exists only at `<scratch>/plan.md` on this machine, and continue.
+**Standalone mode only — attach the plan.** For full-planner mode, attach before review as described above. For lightweight vertical-slice mode, attach after the single scoped reviewer pass and before handing to `implement`. Attach the whole document: `write_artifact(task_id, key: "plan", markdown: <the whole doc as written, spec section included>)`, then `get_artifact` to confirm it landed. Re-attach only after substantive revisions. The upsert replaces the whole artifact, so if the card already holds a `plan` from an earlier run, read it with `get_artifact` first and refine it rather than replacing it. Because you write spec and plan into one file, the `plan` artifact is the copy that carries both. If an earlier `research` run attached a `spec` or `research` artifact, leave those keys alone. Do not set `spec_path` to the scratch file; if the card's `spec_path` already names a `docs/roadmap/` path, clear it with `edit_task(task_id, spec_path: null)`. No `write_artifact` tool, or no card id → say once that the plan exists only at `<scratch>/plan.md` on this machine, and continue.
 
 **Standalone mode only — mirror to the issue tracker.** In consumed mode the caller owns the mirror. Resolve the tracker per `research`'s Durable Capture guide (AGENTS.md / CLAUDE.md first, never `git remote`). **`tracker-mirror` in `AGENTS.md` pre-answers the mirror ask** — `skip` means no mirror and no question, the other two pick the tracker; a value outside `github-issue` / `jira` / `skip` is not an answer, ask instead. The card copy is the durable one; the tracker is the review mirror. Reuse the issue already tied to this topic (the doc's `issue:` front-matter key). If GitHub, attach the scratch file with `gh issue artifact create <issue-number> <scratch>/plan.md`, or update it with `gh issue artifact edit <issue-number> <artifact-number> -F <scratch>/plan.md`, falling back to an issue comment if artifact support is unavailable. If Jira, post an update comment via Atlassian MCP. Carry the key forward if no earlier step posted. No tracker found → say so once and continue; this never gates the HARD BREAK.
 
-**CRITICAL: Do NOT begin implementing any tasks in the plan. The `specify` skill ends once the plan is vetted and presented to the user. The plan is handed off to the `implement` skill, which will ask the user to confirm plan selection before executing.**
+**CRITICAL: Do NOT begin implementing unless the invocation already explicitly approved implementation. The `specify` skill otherwise ends once the plan is vetted and presented to the user. The plan is handed off to the `implement` skill, which will ask for plan-selection confirmation only when that confirmation is still needed.**
+
+**Lightweight explicit-implementation exception:** if the invoking text already says `implement this now` / `build it now` for an approved design, that is the explicit confirmation. After the plan is vetted and attached, load `implement` directly in the same session; do not ask the HARD BREAK again. `approval: auto-approve` still does not create that confirmation by itself.
 
 **In consumed mode, skip the HARD BREAK below** — do not ask, do not load `implement` (its COARSE path is what dispatched you — loading it recurses); return control to the caller. **The reviewer dispatch above runs only if you actually have a `subagent` tool** (true standalone, false when you are the consumed-mode child) — when you do not, the caller (`implement`'s COARSE path) vets the plan you wrote; never report a vet you did not run as one you did.
 
-**HARD BREAK — STOP here and ask. Do NOT continue into implementation on your own.**
+**HARD BREAK — STOP here and ask unless the invocation already explicitly confirmed implementation.** Do NOT continue into implementation on your own.
 
 > **The standing answer to this gate is `approval`.** `AGENTS.md` holding `approval: auto-approve`
 > pre-answers it: attach the plan, claim the Session done, say in one line that you acted on
@@ -405,9 +414,7 @@ plan *is* on the card — and `wrap-up` re-verifies it at the end regardless. At
    `move_task`'s door (a model's forward `move_task` is refused, even on a default unconfigured board,
    and its refusal names `mark_done`). Report what `mark_done`'s answer actually said: either the card
    advanced (then say so, and that a fresh Session holds the card's artifacts), or the column is not
-   automatic and a person moves the card or clicks its arrow pill on the Tasks board. **Then stop — do
-   not load `implement`.** The whole point is that implementation happens in a fresh Session
-   with the card's artifacts, not in this session's leftover context.
+   automatic and a person moves the card or clicks its arrow pill on the Tasks board. **In the research-only/card-handoff path, then stop — do not load `implement`.** The whole point is that implementation happens in a fresh Session with the card's artifacts, not in this session's leftover context. **The explicit approved-slice implementation exception above is the only exception to this stop rule.**
 
    ```
    wrap-up:
@@ -440,10 +447,7 @@ plan *is* on the card — and `wrap-up` re-verifies it at the end regardless. At
    })
    ```
 
-4. **Only if the user explicitly confirms implementation**, load the `implement` skill.
-   Otherwise stop and wait for the user to decide. Do NOT load `implement` or do any
-   implementation work without that explicit confirmation — and note that on the
-   card-backed path no answer routes here, because the board launch does instead.
+4. **Load `implement` only when the invocation already explicitly confirmed implementation (including the lightweight explicit-implementation exception) or the user confirms at this gate.** Otherwise stop and wait for the user to decide. Do NOT load `implement` or do any implementation work without that explicit confirmation — and note that on the card-backed path no answer routes here, because the board launch does instead.
 
 ## Common Mistakes
 
@@ -459,7 +463,7 @@ plan *is* on the card — and `wrap-up` re-verifies it at the end regardless. At
 | Performing the HARD BREAK, attaching to the card, or mirroring to the tracker in consumed mode | Consumed mode writes the plan to its scratch target and returns; the caller owns the card attach + tracker |
 | Creating a plan index or done/ folder | No index, no graveyard — plans are self-contained; history lives on the card and in git |
 | Writing the plan into the repo (`docs/roadmap/`, gitignored or not) | Plans are card artifacts. Scratch is the working copy; the repo is not a plan location |
-| Omitting the `## Parallelisation` verdict | `implement` reads a missing verdict as SERIAL. Declare SERIAL with a reason — a missed parallel opportunity is invisible; a wrong one is not |
+| Omitting the `## Parallelisation` verdict | `implement` returns `NEEDS_CONTEXT`; repair the plan before execution |
 | Declaring a wave because the tasks are *logically* independent | Independence of features is not disjointness of paths. `routes.py`, a shared fixture, or a `mod.rs` collide regardless of how separate the features feel |
 | Letting a wave child certify the combination | Its own worktree proves its own task and cannot see a sibling's. The integrated suite after fan-in is the only measurement of the wave together — and prove it ran tests: a package with no discovered test files still exits 0 |
 | Asking the user to "move the card to Approved" | Read `list_board` and name the real labels. The card is usually already in that lane, and the column may not be called Approved. Forward goes through `wrap-up` → `mark_done`; name the destination, promise nothing about what launches |

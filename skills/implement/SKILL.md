@@ -7,7 +7,7 @@ description: Use when an approved body of work must be executed — a written im
 
 > 🚨 **CORE RULE: This skill dispatches `general` subagents to do the work. The main agent orchestrates — it does NOT write code, edit files, or run builds directly.**
 >
-> Two carve-outs, both git-only: the **Baseline Check** before Task 1, and the **gate** after a wave — merging each task's branch and running the full suite on the integrated result (see *Gate*). No child can do either: they each see only their own branch, and the integrated tree is the first place the whole wave exists together. It is a narrow exception: never an inline code edit, never a fix to a child's implementation, never a build to "check" a child's work.
+> Git-only exceptions: branch setup and the integrated post-wave/final gate. For one lightweight cohesive serial slice, the implementer may also run focused checks while working; the orchestrator still owns the final full gate. Never fix a child's implementation in the orchestrator's context.
 
 Two paths share one set of execution primitives. They differ in **memory and autonomy**, not in mechanics.
 
@@ -23,8 +23,8 @@ COARSE  approved block → decompose by owned file set → ground → plan every
         → implement one wave at a time → gate → fix → review → finish
         (status file = memory; one consent question, then autonomous)
 
-LIGHT   one plan → baseline → dispatch per task → gate → review → finish
-        (todo list = memory; the plan's own approval gate starts it)
+LIGHT   one plan → focused baseline → one implementer → final full gate → review → finish
+        (todo list = memory; an explicit implementation request starts it)
 ```
 
 **The tree outranks the plan, and on the coarse path the status file is the only memory.** A future iteration reading a stale status file will confidently redo finished work. The one exception is the **session list** — the `manage_todo_list` entries the user watches live. It is DERIVED from the status file's task rows, never the reverse, and is never written into the file.
@@ -40,7 +40,7 @@ Decide from the shape of the work, then **state the path and the reason in one l
 
 **N=1 is a real path, not a failure.** Earlier this skill refused single-plan work and handed it to `specify`; that handoff is gone. Running the status-file machinery for one task is pure overhead, and refusing the work is worse — so a single task takes the LIGHT path and stays here.
 
-If the entry is `research` / `codebase-improvement` handing you an approved block, decompose it first (COARSE Step 0) and let the decomposition decide the path.
+If the entry is `research` / `codebase-improvement` handing you an approved block, first check whether it resolves to one coherent commitable slice. **A layered Rust storage → API → controller → UI slice that shares migrations, registration, lockfiles, or build configuration is one LIGHT task, not a COARSE decomposition.** Reserve COARSE for at least two independently commitable owned sets or work that genuinely outlives one context window. Do not create artificial tasks merely to enter COARSE planning.
 
 ---
 
@@ -67,16 +67,11 @@ onto `main`.**
 
 > 🔒 **Gate: no `subagent` dispatch of any kind — grounding `researcher`, planning, baseline child included — until the branch exists and the session list is built.** On the coarse path the list must hold **one row per task** (`W<wave> · <task id>`), not one row per wave and not a single "drive the run" row: the list's only job is to let the owner watch N parallel tasks move. **Replace** any existing entries, never append — the list is session-scoped and may hold a stale predecessor.
 
-## Baseline Check (mandatory before Task 1)
+## Baseline Check (before Task 1)
 
-Before dispatching a single implementer, run the project's full test/lint/build suite and record the results:
+Choose the smallest baseline that makes the final comparison meaningful. **A lightweight cohesive serial slice uses focused affected tests plus type-check/format/lint as appropriate; do not run the full suite merely to create a baseline.** COARSE and cross-cutting integration work use the normal full gate once. Record the commands and result in working notes or the status file.
 
-```bash
-# Whatever the project's CI check is (go test, npm test, cargo test, …)
-# Capture every FAIL, ERROR, and lint warning
-```
-
-**Rule: you own every failure in CI — pre-existing or not.** A PR that introduces zero regressions but leaves pre-existing failures still gets rejected; the gate does not know what was broken before you arrived. Fix them or report BLOCKED to the user before proceeding. Record the baseline **pass or fail** — a gate you have not measured is decoration — and keep it in your working notes (or the status file) so later failures can be read as new vs pre-existing.
+**Rule:** pre-existing failures are recorded, not repaired by default. New failures always block. If a pre-existing failure makes a command required by the final gate red, report that explicitly and name it in the final gate/close report rather than calling the gate green.
 
 ## Task Dispatch Protocol
 
@@ -86,9 +81,9 @@ Before dispatching a single implementer, run the project's full test/lint/build 
 > - **DO NOT write code, edit files, or run builds directly in your own context.**
 > - **Update the session list — in-progress BEFORE dispatch, completed IMMEDIATELY after DONE. Batching list updates at the end is a failure.**
 > - If you skip dispatch, you forfeit isolation and clean orchestration — the entire point of this skill.
-> - The exceptions are: the Baseline Check; the gate — merging branches and running the post-wave suite; and the final review/PR steps. Nothing else.
+> - The exceptions are: branch setup; the integrated post-wave/final gate; and the final review/PR steps. For one lightweight cohesive serial slice, the implementer may run focused checks while working. Nothing else.
 
-**Serial plans — batch into one pass, verify once at the end.** When a plan (or a consecutive serial run) is SERIAL and fits within a single child's context ceiling (roughly **6–8 tasks / 8 owned files / one test tree**), dispatch **one `general` subagent with all serial tasks together** instead of one subagent per task. The child writes all code and tests in one pass, then runs format → build → test **once** at the end (no RED-first test loops, no per-task builds) and commits. Only split a serial run across sequential `general` dispatches when it exceeds that ceiling — and each chunk still verifies once at the end of the chunk.
+**Serial plans — batch into one pass.** When a plan (or a consecutive serial run) is SERIAL and fits within a single child's context ceiling (roughly **6–8 tasks / 8 owned files / one test tree**), dispatch **one `general` subagent with all serial tasks together** instead of one subagent per task. The child writes all code and tests, runs the plan's focused checks as useful, then runs format → build → affected tests once before committing. Only split a serial run across sequential `general` dispatches when it exceeds that ceiling. The orchestrator still owns the final full gate.
 
 **Step 1 — STOP & Verify.** Before touching anything:
 - [ ] This is a task (or serial batch) from the plan, not a tangent
@@ -108,7 +103,7 @@ subagent({
 })
 ```
 
-The `general` agent already knows to: maintain its own todo list (in-progress before each step, completed immediately after); write all implementation and tests first without RED-first test loops or per-task builds; validate format → build → test **once** at the end (for serial/primary-checkout work); commit with a descriptive message — serial and wave tasks both commit, each on the branch it was given (**a wave child commits on `feature/<topic>-taskN`, never the feature branch — state the branch or it commits where it started**); report DONE | BLOCKED | NEEDS_CONTEXT.
+The `general` agent already knows to: maintain its own todo list (in-progress before each step, completed immediately after); write all implementation and tests first; for an ordinary serial batch, validate format → build → test **once** at the end (no RED-first test loops or per-task builds); for one **lightweight cohesive serial slice**, run focused affected tests as each behavior lands when that catches integration errors earlier, then run the full format/build/test gate once before committing; commit with a descriptive message — serial and wave tasks both commit, each on the branch it was given (**a wave child commits on `feature/<topic>-taskN`, never the feature branch — state the branch or it commits where it started**); report DONE | BLOCKED | NEEDS_CONTEXT.
 
 **Step 3 — Verify dispatch happened.**
 - [ ] The response includes file edits, a final verification run (for serial dispatches), and a **commit SHA on the task's own branch** (a wave task's SHA on the feature branch means it worked in the wrong tree)
@@ -129,7 +124,7 @@ Default to **serial batching** (one `general` dispatch for the serial tasks, up 
 Before dispatching Task 1, get the disjointness evidence and **independently re-verify it**. A plan's verdict came from a planner that has not seen the tree since it wrote the plan; you have just run the baseline and you are about to touch those files. Trust your check, not its label.
 
 Two grains, one protocol:
-- **Intra-plan (LIGHT):** the plan's `## Parallelisation` verdict and each task's `**Parallel:**` line; the evidence is each task's `Files:` list.
+- **Intra-plan (LIGHT):** the plan's `## Parallelisation` verdict and each task's `**Parallel:**` line; the evidence is each task's `Files:` list. **One compact lightweight task explicitly marked `SERIAL — one cohesive serial slice` is valid and needs no wave analysis.**
 - **Coarse (COARSE):** the status file's wave grouping; the evidence is each task's **`Owns`** column — its owned file set — re-verified against the tree.
 
 **Verify per wave, mechanically:** collect the file sets (Create + Modify + Test together); compare pairwise — any shared path (shared fixtures, snapshot dirs, `mod.rs`/`__init__.py`/barrel files, route/middleware registration, config, lockfiles, migrations) invalidates the wave; check the build graph for a task consuming a symbol another task in the same wave is creating; split waves larger than **4 implementers** (keeps fan-in and bisect blast radius small). Read-only dispatches — planners, researchers — are **not** capped.
@@ -138,7 +133,7 @@ Disjointness is about **merge safety**, not index safety: each child works in it
 
 **Then decide, in this order:**
 
-1. **Integrity first.** No `## Parallelisation` section, a missing `**Parallel:**` line, or a line contradicting its own `Files:` list → **the plan's parallel claims are untrustworthy as a set: run fully serial.** Do not re-derive anything — with unreliable labels, any grouping you invent is speculation dressed as verification. Name the integrity failure. **A missing verdict means SERIAL, never "ask the user."**
+1. **Integrity first.** No `## Parallelisation` section, a missing `**Parallel:**` line, or a line contradicting its own `Files:` list → return **`NEEDS_CONTEXT`**: the plan is not executable and must be repaired before dispatch. Do not silently run it or invent a grouping. **A missing verdict is a plan-integrity error, never a reason to ask the user which tasks to run.**
 2. **Declared wave passes the checks → run it.**
 3. **A failing wave dissolves that grouping, not the plan.** Re-derive from the file sets; survivors often form smaller valid waves (1+2 disjoint while 3 imports 1's symbol → Wave 1: {1,2}, Wave 2: {3}). Re-running the same mechanical check on a *smaller* grouping is verification. **Never *expand* a wave beyond what the pairwise check proves.**
 4. **Nothing clears → fully serial.**
@@ -192,9 +187,7 @@ then say in one line which key you acted on (`Acting on `after-tasks: review-loo
 AGENTS.md — running the review loop.`). No `ask`.
 
 **Then pass the answer down.** Whichever route you take, **name the delivery decision in the handoff
-you send to the next skill** — `after-tasks: review-loop` means `delivery: open-pr` unless `AGENTS.md`
-or the user says otherwise, and you are the only party that knows. `review` and `finish` read it
-instead of asking you again:
+you send to the next skill** — an explicit `delivery: open-pr` means **review loop → open PR → measure CI → implement wrap-up** unless the user chose merge/finish. `after-tasks: review-loop` means the same unless another delivery was stated. `review` and `finish` read this instead of asking again:
 
 ```
 ...
@@ -222,9 +215,9 @@ ask({
 
 Then follow the user's choice immediately — do NOT ask for additional confirmation.
 
-**Review loop** — load the `review` skill and run it to completion (explore → classify → reviewer → parse → fix → re-review → loop until clean). Its Phase 8 asks **Open a PR** or **Merge to main**; the merge branch loads `finish`.
+**Review loop** — load the `review` skill and run it to completion (explore → classify → reviewer → parse → fix → re-review → loop until clean). Pass the invocation's delivery decision and require one scoped context pass, not duplicate exploration by every later phase. If the invocation or handoff already states `delivery: open-pr`, pass that exact line to review so Phase 8 does not ask again; otherwise Phase 8 explains the remaining choices and trade-offs before asking, and the merge branch loads `finish`.
 
-**Open PR only** — simple plan:
+**Open PR only / review-loop then PR** — when delivery is explicitly `open-pr`, run the scoped review loop first unless the user explicitly chose PR-only; then push, create the PR, measure CI, and perform implement's single wrap-up. Do not invoke `finish` after an unmerged PR. A user request to skip tests does not override verification, and PR-only never means skipping the final full gate.
 ```bash
 git push -u origin [branch-name]
 gh pr create --title "[title]" --body "$(cat <<'EOF'
@@ -258,7 +251,7 @@ Stacked plan: `gh stack push` then `gh stack submit`. Report the PR URL(s). **Cl
 > **Never write `next` as though the work shipped** — the branch is unmerged and the card will read as
 > though a human only has to click merge.
 
-**Finish plan** — 1) **clear the session list**; 2) open the PR if merge mode requires one (or let `finish` resolve merge mode per its Step 0, using the block format above); 3) load `finish` to check PR status or direct-merge readiness, merge to main, and complete the plan lifecycle. Plans and run records live on the card, not in the repo, so there are no repo files of this run for `finish` to delete. Anything the repo should keep (follow-ups folded into `docs/features/` or an ADR) must already be committed.
+**Finish plan** — use this only when merge/finish was explicitly selected. 1) **clear the session list**; 2) open the PR if merge mode requires one (or let `finish` resolve merge mode per its Step 0, using the block format above); 3) load `finish` to check PR status or direct-merge readiness, merge to main, and complete the plan lifecycle. `finish` owns the shipped wrap-up; `implement` owns PR-only and blocked wrap-up. Plans and run records live on the card, not in the repo, so there are no repo files of this run for `finish` to delete. Anything the repo should keep (follow-ups folded into `docs/features/` or an ADR) must already be committed.
 
 ---
 
@@ -396,7 +389,7 @@ Record the answer in the status file's `mode:` field either way, so a resumed se
 `implement`'s COARSE path and `specify` are not peers — they are a coarse grain over a fine grain.
 
 - **COARSE = the coarse grain:** an approved block → N tasks → dependency graph → waves. It carries **no signatures or TDD steps**; that fine detail does not exist yet at this altitude. It DOES carry each task's **owned file set** — that is the disjointness evidence at this grain, and the only thing making waves verifiable.
-- **`specify` = the fine grain:** one COARSE task → one commitable plan (exact files, signatures, test commands). A COARSE task is **one commitable unit, which may be a run of serial steps** — four steps that must follow each other are one task with four `Steps:` checkboxes, not four tasks in four waves. A consumed-mode plan is therefore always **SERIAL**: `specify`'s six gates and its `## Parallelisation` verdict are trivially satisfied and it emits no `**Parallel:**` lines. **Parallelism in a COARSE run lives between tasks (waves), never inside one.**
+- **`specify` = the fine grain:** one COARSE task → one commitable plan (exact files, signatures, test commands). A COARSE task is **one commitable unit, which may be a run of serial steps** — four steps that must follow each other are one task with four `Steps:` checkboxes, not four tasks in four waves. A consumed-mode plan is therefore always **SERIAL** and includes `## Parallelisation` with `**Verdict:** SERIAL — one consumed task` plus `**Parallel:** none — one consumed serial task`. **Parallelism in a COARSE run lives between tasks (waves), never inside one.**
 
 The COARSE path **delegates** the fine-grain plan to `specify` and does not re-derive it. Do not restate `specify`'s gates here; point at them.
 
@@ -435,7 +428,7 @@ Task waves use the **same six parallelisation gates `specify` defines** (`skills
 
 Measure the gate and ground every area in one response. The children only read, so they never see a tree mid-edit.
 
-- **One baseline child** (`agentName: "explore"`): run the project's gate command once, scoped to the modules the block touches, and report the exit code and pass/fail counts. No reruns, no `cleanTest`, no reading docs or history. Record it **pass or fail**.
+- **One baseline explorer** (`agentName: "explore"`): run the Shared Baseline Check commands once and report the exit code and pass/fail counts. No reruns, no `cleanTest`, no reading docs or history. Record it **pass or fail**. Reuse this baseline for Step 6; do not run a second baseline child.
 - **One `researcher` per area**, all in one response. Each writes `<scratch>/ground-<area>.md` and ends with three sections:
   - **`## Will touch`** — every file the change must edit, including callers needing signature changes, DI and Spring wiring, shared fixtures, lockfiles and barrels.
   - **`## Provides`** — each existing symbol this area exposes to other tasks, with its verbatim signature.
@@ -495,8 +488,8 @@ Waves come from the resolved graph (Step 2). A task waits only for tasks whose s
 
 - **Mark in-progress** — every task in the wave, all at once. Serialising the marks hides the concurrency the list exists to show.
 - **Dispatch** per *Running a wave*: one `general` child per task (`agentName: "general"`), all in one response, **≤4 implementers**.
-- **Isolation.** Width ≥2: one worktree and one branch per task. Width 1: the primary checkout, on the feature branch.
-- **Children are edit-only in worktrees** — at width ≥2, children write code and tests and commit on their branch without installing dependencies, building, or running tests. Step 6 runs format, build, and the full suite once on the warm primary checkout after fan-in. At width 1 (primary checkout), the child writes all code and tests and runs verification once at the end.
+- **Isolation.** Width ≥2: one worktree and one branch per task, followed by fan-in and the integrated gate. **Width 1 is uniformly serial everywhere in this skill:** no worktree, branch merge, or wave fan-in; use the primary checkout on the feature branch and run focused checks plus the required final verification once.
+- **Children are edit-only in worktrees** — at width ≥2, children write code and tests and commit on their branch without installing dependencies, building, or running tests. Step 6 runs format, build, and the full suite once on the warm primary checkout after fan-in. At width 1 (primary checkout), the child writes all code and tests and runs focused checks while working plus the required final verification once.
 - **DEVIATION rule.** If a child must change a public signature its plan declares, it reports `DEVIATION: <old> → <new>` and does not adapt silently. After the wave, re-dispatch the planners of every later-wave task whose `Builds on:` names that signature, and re-vet those plans, before the next wave.
 - **A BLOCKED child holds the wave.** Do not start the next wave while it is outstanding.
 
@@ -508,7 +501,7 @@ The orchestrator never edits source. **Roles:** that dispatch is the orchestrato
 
 Fan the wave's branches in, in plan order, one merge per task, so every task stays its own commit (*Running a wave* step 4 has the exact `--is-ancestor` and `git diff HEAD^1 HEAD` checks). Then run the **baseline command** once on the integrated tree, verbosely, and require a non-zero pass count.
 
-Judge against the Step 1 baseline: only **new** failures count. A failure already in the baseline is recorded, not fixed here. Green → mark each task `done <hash>` in the status file and the session list, add one Changelog line per task, remove the worktrees, delete the task branches (git refuses the reverse order), start the next wave. Red → Step 7; a red gate reopens every task in the wave in the session list.
+Judge against the recorded baseline. Green means every command in the required final gate passes; only **new** failures require Step 7. An unrelated failure already present in the baseline is recorded and does not independently block delivery, but it must never be described as a green gate or hidden in the PR/close report. New failures → Step 7 and reopen the affected tasks. On green, mark each task `done <hash>` in the status file and session list, add one Changelog line per task, remove the worktrees, delete the task branches (git refuses the reverse order), and start the next wave.
 
 Complete a session-list entry only when its Status row reads `done <hash>`.
 

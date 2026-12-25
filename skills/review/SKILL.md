@@ -13,7 +13,7 @@ Run a code review on the current local branch, fix all actionable findings, and 
 
 ## Overview
 
-This skill runs an iterative review loop. Each iteration: dispatch reviewer → parse findings → fix all actionable items → re-review. The loop exits when there are zero actionable findings, max iterations are reached, or the review command fails. After the loop, the skill asks whether to **Open a PR** (using the implement skill's PR logic) or **Merge to main** (using the finish skill).
+This skill runs an iterative review loop. Each iteration: dispatch reviewer → parse findings → fix all actionable items → re-review. The loop exits when there are zero actionable findings, max iterations are reached, or the review command fails. After the loop, deliver using the invocation's decision or a recommendation-first ask only if delivery remains unresolved.
 
 ## When to Use
 
@@ -52,9 +52,9 @@ Main agent (YOU — running this skill)
 
 ## Workflow
 
-### Phase 1: Dispatch explore subagent(s)
+### Phase 1: Reuse context; gather only what is missing
 
-Use `subagent` with `agent: "explore"` to gather context. Dispatch one or more in parallel:
+Reuse the implementation skill's changed-file inventory, baseline/final-gate results, and known risk areas. Dispatch **one** `explore` subagent only for missing context; do not repeat a full inventory or test/CI sweep already supplied by `implement`. Additional angles are optional only when they cover a material risk.
 
 ```
 subagent({
@@ -168,19 +168,18 @@ Stop the loop if **any** of these are true:
 | Max 5 iterations reached | Exit loop, report remaining findings, go to Phase 8 |
 | Review fails catastrophically | Report the failure, go to Phase 8 |
 
-### Phase 8: Final Ask
+### Phase 8: Deliver without re-asking settled decisions
 
 **Before asking anything, check whether the delivery decision has already been made.** `implement`
 loads this skill knowing what the owner chose, and it says so in the handoff it passes down
 (`DELIVERY DECISION — already made, do not re-ask: …`). If that line is here, **act on it and say so
-in one line.** Do not ask again — this is the second ask on a question already answered, which is the
-exact thing that made the pipeline annoying.
+in one line.** Do not ask again.
 
 If no handoff line exists, `AGENTS.md` may still hold the answer as `delivery` (`open-pr` /
 `merge`) — see [Standing Answers](../research/guides/guide-standing-answers.md). Act on it, and say
 which key you acted on. A value that is neither option is not an answer: ask.
 
-Only then, if neither answered it, ask. After the loop exits, present a summary and ask:
+After the loop exits, present a summary. If delivery was already decided, act on it. Otherwise explain the remaining delivery options and trade-offs, recommend one, and call `ask` only if a material choice remains:
 
 ```
 ask({
@@ -239,7 +238,7 @@ The `implement` skill's "After All Tasks Complete" section includes:
 When selected:
 1. Load the `review` skill
 2. Run it to completion (Phases 1–7)
-3. At Phase 8, the review skill asks "Open a PR" or "Merge to main"
+3. At Phase 8, deliver using the inherited delivery decision; ask only if it is still unresolved.
 4. If "Open a PR" → use implement's "Open PR only" logic
 5. If "Merge to main" → load the `finish` skill
 
