@@ -34,7 +34,7 @@ Main agent (YOU — running this skill)
   ├── Phase 3: Dispatch reviewer subagent with enriched brief
   │     └── reviewer: reads code, runs checks, returns report     ← pure leaf
   ├── Phase 4: Parse findings — classify actionable vs informational
-  ├── Phase 5: Fix findings — dispatch general subagent to fix each actionable item
+  ├── Phase 5: Fix findings — batch all actionable items into one general fixer pass
   ├── Phase 6: Re-run review — loop back to Phase 3 if findings remain
   ├── Phase 7: Exit conditions met — present summary
   └── Phase 8: Deliver — reuse a settled decision or ask only if unresolved
@@ -104,59 +104,58 @@ Parse the reviewer's report and classify each finding:
 
 If there are **zero actionable findings** (no 🔴, 🟡, or 🟢), skip to Phase 7 (exit condition met).
 
-### Phase 5: Fix Findings
+### Phase 5: Fix Findings — one batch per review round
 
-> ⚠️ **DISPATCH GUARD — READ BEFORE FIXING EACH FINDING**
+> ⚠️ **DISPATCH GUARD — READ BEFORE FIXING**
 >
-> - **You MUST dispatch a `general` subagent for each actionable finding.**
+> - **Dispatch one `general` subagent with all actionable findings from this review round as one batch.** Do not create one child per finding when they belong to the same branch/review unit.
 > - **DO NOT fix code, edit files, or stage changes directly in your own context.**
-> - If you skip dispatch, you forfeit the isolation and accountability that the subagent provides.
+> - Split only when findings require disjoint owners or exceed one child's context ceiling; then use the fewest necessary dispatches, not a dispatch per finding.
 > - The main agent owns orchestration only — fix application is delegated.
 
-#### Per-Finding Sequence (follow rigidly for every actionable finding)
+#### Batched-fix sequence
 
-**Step 1 — STOP & Verify.**
-Before touching anything, confirm:
-- [ ] This is an actionable finding from the current review output
-- [ ] No fix has been applied yet in this context
-- [ ] You are about to dispatch a `general` subagent (not fix the code yourself)
+**Step 1 — STOP & Verify.** Before dispatching, confirm:
+- [ ] Every finding in the batch comes from the current review output.
+- [ ] No fix has been applied yet in this context.
+- [ ] You are about to dispatch a `general` subagent (not fix the code yourself).
 
-**Step 2 — Dispatch the subagent.**
+**Step 2 — Dispatch.**
 
-> **DO NOT add a `model` parameter to any subagent call.** The agent definition controls its own model. Adding `model` causes hallucinated model names that break the call.
+> **DO NOT add a `model` parameter to any subagent call.** The agent definition controls its own model.
 
 ```
 /// ───────────────────────────────────────────────────────────
-///  MANDATORY: dispatch a `general` subagent to fix this finding.
+///  Dispatch one `general` subagent for this review round's findings.
 ///  DO NOT edit files or stage changes in your own context.
 /// ───────────────────────────────────────────────────────────
 subagent({
   agent: "general",
-  task: "Fix the following review findings on the local branch. For each finding: read the file, understand the issue, make the fix, and stage the change with git add. Findings: [list with file paths, severity, and descriptions]. Return a summary of what was changed.",
-  description: "Fix review finding: [short summary]"
+  task: "Fix all of the following review findings on the local branch as one batch. Read each file, understand the issues, make the fixes, run focused affected tests plus lint/type-check as appropriate, and report the changed files and exact verification results. Findings: [list with file paths, severity, and descriptions]. Return DONE or BLOCKED with evidence.",
+  description: "Fix review findings: [short batch summary]"
 })
 ```
 
-The `general` subagent (not `reviewer`) is the correct dispatch target for applying code fixes — it is the same agent the `implement` skill uses for task execution. The `reviewer` subagent is prohibited from making changes and only returns reports.
+The `general` subagent (not `reviewer`) applies the fixes. The `reviewer` subagent only returns reports. Require focused verification from the fixer when it can run it; if the child cannot verify, do not treat the commit as verified—verify through the orchestrator's scoped check or re-dispatch as appropriate.
 
-**Step 3 — Verify dispatch happened.**
-After the `subagent()` call returns, confirm the subagent actually performed the fix:
-- [ ] The response includes file edits or `git add` from the subagent
-- [ ] You did NOT edit files or stage changes in your own context
-- [ ] If you find yourself having fixed code inline, stop and re-dispatch the subagent immediately
+**Step 3 — Verify the batch.** After the dispatch returns, confirm:
+- [ ] The response includes file edits or `git add` from the subagent.
+- [ ] You did not edit files or stage changes in your own context.
+- [ ] The fixer reports focused verification, or the missing verification is explicitly tracked.
+- [ ] If you find yourself fixing code inline, stop and re-dispatch the subagent immediately.
 
-> 🔁 **If you catch yourself fixing code inline instead of dispatching — stop, reset, and dispatch the subagent.** This is the #1 failure mode of this skill; do not let it happen.
+**Step 4 — Verify once, then re-review.** Run one scoped verification covering the affected tests and lint/type-check. When the review was part of an implementation run, run the required final full gate **once on the resulting tree**, not once per finding. If the fixes changed code after an earlier full gate, that gate is invalidated and must be rerun once. Then dispatch one scoped reviewer pass on the batch: verify the fixes and check that the fold-in introduced no new errors. Do not rerun the full suite after every small fix when the previous gate remains valid.
 
 ### Phase 6: Re-run Review (Loop)
 
-After all fixes from Phase 5 are applied:
+After the batched fixes from Phase 5 are applied and verified:
 
-1. Go back to Phase 3 (dispatch reviewer again with updated code)
-2. Parse new findings (Phase 4)
-3. If new actionable findings exist, fix them (Phase 5)
-4. Repeat
+1. Go back to Phase 3 (dispatch one scoped reviewer again with the updated code and the fixes).
+2. Parse new findings (Phase 4).
+3. If new actionable findings exist, batch them into the next Phase 5 pass.
+4. Repeat until zero actionable findings or the loop guard is reached.
 
-**Loop guard:** Max 5 iterations to avoid runaway loops. Each iteration is one full cycle of Phase 3 → Phase 4 → Phase 5.
+**Loop guard:** Max 5 iterations to avoid runaway loops. Each iteration is one cycle of Phase 3 → Phase 4 → Phase 5, with one scoped verification and—when required by the implementation run—one final full gate on the resulting tree. Do not multiply full gates by the number of findings.
 
 ### Phase 7: Exit Conditions
 
@@ -175,9 +174,7 @@ loads this skill knowing what the owner chose, and it says so in the handoff it 
 (`DELIVERY DECISION — already made, do not re-ask: …`). If that line is here, **act on it and say so
 in one line.** Do not ask again.
 
-If no handoff line exists, `AGENTS.md` may still hold the answer as `delivery` (`open-pr` /
-`merge`) — see [Standing Answers](../research/guides/guide-standing-answers.md). Act on it, and say
-which key you acted on. A value that is neither option is not an answer: ask.
+If no handoff line exists, first derive the delivery decision from `implement`'s invocation or `AGENTS.md`: `after-tasks: review-loop` derives `delivery: open-pr` by default. A legal `delivery` value (`open-pr` / `merge`) also answers the fork. Act on the derived or recorded answer and name its source in one line; do not ask again. A value that is neither option is not an answer: ask.
 
 After the loop exits, present a summary. If delivery was already decided, act on it and do not ask. Otherwise explain the remaining delivery options and trade-offs and recommend one. **A clear recommendation settles the choice: proceed with it rather than asking for endorsement.** Call `ask` only when a material delivery choice remains genuinely unresolved, after explaining the trade-offs:
 
@@ -229,18 +226,18 @@ ask({
 
 ## Integration with Implement Skill
 
-The `implement` skill's "After All Tasks Complete" section includes:
+The `implement` skill's **Review → PR → Finish** section includes:
 
 ```
 { label: "Review loop" }
 ```
 
 When selected:
-1. Load the `review` skill
-2. Run it to completion (Phases 1–7)
-3. At Phase 8, deliver using the inherited delivery decision; ask only if it is still unresolved.
-4. If "Open a PR" → use implement's "Open PR only" logic
-5. If "Merge to main" → load the `finish` skill
+1. Load the `review` skill.
+2. Run it to completion (Phases 1–7).
+3. At Phase 8, act on the inherited or derived delivery decision without re-asking. The default mapping is `after-tasks: review-loop` → `delivery: open-pr`, never an automatic merge.
+4. If "Open a PR" → use implement's "Open PR only" logic.
+5. If "Merge to main" was explicitly selected → load the `finish` skill.
 
 ## Quick Reference
 
@@ -250,7 +247,7 @@ When selected:
 | 2 | Synthesize & classify | Determine change type, depth, focus areas |
 | 3 | Dispatch `reviewer` subagent | Run review against code, return categorized report |
 | 4 | Parse findings | Classify actionable (🔴🟡🟢) vs informational (💡📚🎉) |
-| 5 | Fix findings via `general` subagents | Dispatch one subagent per actionable finding |
+| 5 | Fix findings via `general` subagents | Batch each review round's findings into one fixer pass, then verify once |
 | 6 | Loop back to Phase 3 | Re-review until zero actionable or max iterations |
 | 7 | Exit conditions met | Present summary of resolved/remaining findings |
 | 8 | Deliver — Open a PR or Merge to main | Reuse the inherited handoff or `delivery` in `AGENTS.md`; ask only for a genuinely unresolved material choice |
@@ -264,6 +261,7 @@ When selected:
 | Having the reviewer fix code | The reviewer only returns reports — use `general` for fixes |
 | Phase 8 asks what the handoff or `AGENTS.md` already answered | The delivery fork is decided upstream or by a standing answer. Act on it and name the source in one line — re-asking is the failure this rule exists to end |
 | Calling `ask()` after each review iteration or after a clear recommendation | No per-iteration asks; at Phase 8, reuse a settled decision or proceed with a clear recommendation |
+| Dispatching one fixer per finding or rerunning the full suite per finding | Batch each review round into one fixer pass and verify once per resulting tree |
 | Exceeding max iterations | Stop at 5 iterations and report remaining findings |
 | Skipping informational findings entirely | Note 💡 Suggestions, 📚 Learning, and 🎉 Praise in the final summary
 

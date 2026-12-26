@@ -23,7 +23,7 @@ COARSE  approved block → decompose by owned file set → ground → plan every
         → implement one wave at a time → gate → fix → review → finish
         (status file = memory; one consent question, then autonomous)
 
-LIGHT   one plan → focused baseline → one implementer → final full gate → review → finish
+LIGHT   one committed plan → serial implementer batch(es) within the context ceiling → one final full gate → review → delivery
         (todo list = memory; an explicit implementation request starts it)
 ```
 
@@ -35,8 +35,10 @@ Decide from the shape of the work, then **state the path and the reason in one l
 
 | Shape | Path |
 |---|---|
-| A decomposed block of **N≥2** tasks, or work that outlives one context window, or "run unattended / do all of these / across sessions" | **COARSE** |
-| **One plan** — a `status: committed` doc with no `parent:` key, a ticket, or an approved block that resolves to a single commitable unit | **LIGHT** |
+| One committed plan, ticket, or approved block that can be executed without COARSE wave bookkeeping | **LIGHT** |
+| Multiple independently commitable owned sets, waves that must run in parallel, or work that must outlive one context window | **COARSE** |
+
+A single `status: committed` plan may contain several serial tasks and still be LIGHT. **Do not choose COARSE merely because the plan has N≥2 tasks.** Task count alone does not require wave machinery; use COARSE when its memory, planning, or parallel-wave controls are actually needed. Within LIGHT, dispatch serial tasks together when they fit one child's context ceiling, or split them into sequential `general` dispatches at real file-set boundaries when they do not. Never create parallel waves just to avoid serial batching.
 
 **N=1 is a real path, not a failure.** Earlier this skill refused single-plan work and handed it to `specify`; that handoff is gone. Running the status-file machinery for one task is pure overhead, and refusing the work is worse — so a single task takes the LIGHT path and stays here.
 
@@ -79,17 +81,22 @@ Choose the smallest baseline that makes the final comparison meaningful. **A lig
 >
 > - **You MUST dispatch `general` subagent(s) to do the work.**
 > - **DO NOT write code, edit files, or run builds directly in your own context.**
-> - **Update the session list — in-progress BEFORE dispatch, completed IMMEDIATELY after DONE. Batching list updates at the end is a failure.**
+> - **Update the session list — in-progress BEFORE dispatch, completed IMMEDIATELY after DONE. Batching list updates at the end is a failure.** Use the exact status values `pending`, `in_progress`, and `completed`; correct malformed values immediately rather than repeating the same write.
 > - If you skip dispatch, you forfeit isolation and clean orchestration — the entire point of this skill.
-> - The exceptions are: branch setup; the integrated post-wave/final gate; and the final review/PR steps. For one lightweight cohesive serial slice, the implementer may run focused checks while working. Nothing else.
+> - The exceptions are: branch setup; the integrated post-wave/final gate; and the final review/PR steps.
+  For one lightweight cohesive serial slice, the implementer may run focused checks while working.
+  When a child stalls, a short read-only probe to diagnose the blocker is allowed, but do not turn that
+  into a pattern of orchestrator-run focused tests. Re-dispatch verification to an appropriate child;
+  reserve direct orchestrator builds for the integrated final gate or an explicitly required independent
+  verification after a child failure.
 
-**Serial plans — batch into one pass.** When a plan (or a consecutive serial run) is SERIAL and fits within a single child's context ceiling (roughly **6–8 tasks / 8 owned files / one test tree**), dispatch **one `general` subagent with all serial tasks together** instead of one subagent per task. The child writes all code and tests, runs the plan's focused checks as useful, then runs format → build → affected tests once before committing. Only split a serial run across sequential `general` dispatches when it exceeds that ceiling. The orchestrator still owns the final full gate.
+**Serial plans — batch into one pass, then split only over the ceiling.** First estimate the whole consecutive SERIAL run using the plan's task text, owned files, and test tree. If it fits within one child's context ceiling (roughly **6–8 tasks / 8 owned files / one test tree**), dispatch **one `general` subagent with all serial tasks together**. The child writes all code and tests, runs focused checks as useful, then runs format → build → affected tests once before committing. If the run exceeds that ceiling, split it into the fewest sequential `general` dispatches at real file-set boundaries; do not dispatch one child per task merely because the plan numbered the tasks. Shared files stay serial and never become a parallel wave. The orchestrator still owns one final full gate after the implementation batch or batches. Record a short reason when splitting an undersized-looking plan (for example, `25 shared files / one test tree exceeds the child ceiling`).
 
 **Step 1 — STOP & Verify.** Before touching anything:
 - [ ] This is a task (or serial batch) from the plan, not a tangent
 - [ ] No code has been written yet in this context
 - [ ] You are about to dispatch a `general` subagent (not do the work yourself)
-- [ ] You have marked the dispatched task(s) **in-progress** in the session list via `manage_todo_list` (required before Step 2)
+- [ ] You have marked the dispatched task(s) **in_progress** in the session list via `manage_todo_list` (required before Step 2)
 
 **Step 2 — Dispatch.**
 
@@ -117,7 +124,7 @@ The `general` agent already knows to: maintain its own todo list (in-progress be
 
 > 🔁 **If you catch yourself doing work inline instead of dispatching — stop, reset, and dispatch.** This is the #1 failure mode of this skill.
 
-Default to **serial batching** (one `general` dispatch for the serial tasks, up to the context ceiling). Run tasks concurrently ONLY when the wave check has verified them disjoint. The hazard is the file sets: two children editing one file produce one commit that is neither task's work. Each isolated child gets its own worktree, so a collision is now a merge conflict at fan-in rather than a corrupted index — recoverable, but still wasted work. If you have not explicitly verified disjoint file sets, you are running serially.
+Default to **serial batching** (the fewest `general` dispatches needed to stay within the context ceiling). Run tasks concurrently ONLY when the wave check has verified them disjoint. The hazard is the file sets: two children editing one file produce one commit that is neither task's work. Each isolated child gets its own worktree, so a collision is now a merge conflict at fan-in rather than a corrupted index — recoverable, but still wasted work. If you have not explicitly verified disjoint file sets, you are running serially.
 
 ## Wave Planning (read the evidence, then decide — do not guess)
 
@@ -187,7 +194,7 @@ then say in one line which key you acted on (`Acting on `after-tasks: review-loo
 AGENTS.md — running the review loop.`). No `ask`.
 
 **Then pass the answer down.** Whichever route you take, **name the delivery decision in the handoff
-you send to the next skill** — an explicit `delivery: open-pr` means **review loop → open PR → measure CI → implement wrap-up** unless the user chose merge/finish. `after-tasks: review-loop` means the same unless another delivery was stated. `review` and `finish` read this instead of asking again:
+you send to the next skill** — an explicit `delivery: open-pr` means **review loop → open PR → measure CI → implement wrap-up** unless the user chose merge/finish. `after-tasks: review-loop` means the same unless another delivery was stated. The default mapping is `after-tasks: review-loop` → review loop → derived `delivery: open-pr`; it never means merge. Merging requires an explicit `finish` selection and the separate `finish` gates. `review` and `finish` read this instead of asking again:
 
 ```
 ...
@@ -215,7 +222,7 @@ ask({
 
 Then follow the user's choice immediately — do NOT ask for additional confirmation.
 
-**Review loop** — load the `review` skill and run it to completion (explore → classify → reviewer → parse → fix → re-review → loop until clean). Pass the invocation's delivery decision and require one scoped context pass, not duplicate exploration by every later phase. If the invocation or handoff already states `delivery: open-pr`, pass that exact line to review so Phase 8 does not ask again; otherwise Phase 8 explains the remaining choices and trade-offs before asking, and the merge branch loads `finish`.
+**Review loop** — load the `review` skill and run it to completion (explore → classify → reviewer → parse → fix → re-review → loop until clean). Pass the exact `DELIVERY DECISION` block verbatim in the invocation/handoff; do not merely say that delivery was decided elsewhere. Require one scoped context pass, not duplicate exploration by every later phase. If the invocation or handoff states `delivery: open-pr`, pass that exact line to review so Phase 8 does not ask again. Otherwise review derives `delivery: open-pr` from `after-tasks: review-loop` and acts without asking; load `finish` only when `delivery: merge` was explicitly selected.
 
 **Open PR only / review-loop then PR** — when delivery is explicitly `open-pr`, run the scoped review loop first unless the user explicitly chose PR-only; then push, create the PR, measure CI, and perform implement's single wrap-up. Do not invoke `finish` after an unmerged PR. A user request to skip tests does not override verification, and PR-only never means skipping the final full gate.
 ```bash
@@ -247,9 +254,13 @@ Stacked plan: `gh stack push` then `gh stack submit`. Report the PR URL(s). **Cl
 > - `CI still running — PR #<n>, <n> of <m> checks pending.` (nothing has failed yet)
 >
 > **A pending run is not a pass and a red you have not looked for is worse than a red you have.** If
-> CI is red, say so in `next` and stop: the fix is this session's, not the next person's surprise.
-> **Never write `next` as though the work shipped** — the branch is unmerged and the card will read as
-> though a human only has to click merge.
+> CI is red, pending, queued, missing, or contains an unapproved skipped check, say so in `next` and
+> close this Session through `wrap-up` with `claim: yes` **only after verifying that the current board
+> has an explicitly wired non-completion transition** (for example, a named `blocked` edge). Use that
+> exact edge as `outcome`; never choose `done`, `complete`, `finished`, or an archive transition for an
+> unmerged PR. **If no such edge is verified, do not call `mark_done`**: omitting `outcome` can still fire
+> the default edge to Done. Report the blocked PR and outstanding checks instead, and leave the Session
+> open for a person or a later explicit merge instruction. Do not merge and do not invoke `finish`.
 
 **Finish plan** — use this only when merge/finish was explicitly selected. 1) **clear the session list**; 2) open the PR if merge mode requires one (or let `finish` resolve merge mode per its Step 0, using the block format above); 3) load `finish` to check PR status or direct-merge readiness, merge to main, and complete the plan lifecycle. `finish` owns the shipped wrap-up; `implement` owns PR-only and blocked wrap-up. Plans and run records live on the card, not in the repo, so there are no repo files of this run for `finish` to delete. Anything the repo should keep (follow-ups folded into `docs/features/` or an ADR) must already be committed.
 
@@ -312,7 +323,7 @@ back on resume**, so a second session picks up the answer instead of asking agai
 
 ## 3. Run it
 
-Read the selected plan in full, then: Branch Setup → Baseline Check → Wave Planning → Task Dispatch Protocol → Gate → Review → PR → Finish. A verified SHIPPED result includes `finish`'s wrap-up/`mark_done` handoff; on a BLOCKED exit, `implement` performs Step 9 itself.
+Read the selected plan in full, then: Branch Setup → Baseline Check → Wave Planning → Task Dispatch Protocol → Gate → Review → PR → Finish **only when merge/finish was explicitly selected**. A verified SHIPPED result includes `finish`'s wrap-up/`mark_done` handoff; on a PR-only or BLOCKED exit, `implement` performs the **WRAP UP** section itself.
 
 Plan selection is not an approval gate: a card, handoff, or unique executable plan is enough to
 proceed. Per-task supervision stays: mark in-progress before each dispatch, complete immediately after.
@@ -345,7 +356,7 @@ The approved block arrives from an entry skill. Know which one, and what to read
 Then:
 
 1. **Decompose.** Draft tasks by owned file set (see *Partition rules*) and assign each to an **area** — the unit one grounding report covers (Step 1).
-2. **If the draft yields exactly one task → take the LIGHT path.** No status file, no waves. The COARSE machinery earns its cost only at N≥2 or across sessions.
+2. **For an existing committed plan, take the LIGHT path when its execution does not need COARSE wave bookkeeping.** No status file or waves are required merely because the plan contains multiple serial tasks. Use COARSE only for independently commitable owned sets, real parallel waves, or work that must outlive one context window.
 
    When the entry was `codebase-improvement` or `research` there is no plan for `specify` to find — **pass the approved block's content forward in the handoff text** (the finding or the track, verbatim) and name the report path, so `specify` plans from it instead of asking the user to re-state the spec.
 3. **Write the run's parent doc** — `<scratch>/parent.md`, attached to the card as `parent` — if the entry did not already leave one. This is the ONLY document `implement` writes as prose; `specify` owns the per-task plans, and this is not one of them. It exists because consumed `specify` stamps every per-task plan with `parent: <feature>`, and a COARSE run **spans sessions**, so the approved block has to be readable by a session that was not in the conversation. Content: the approved block verbatim (the tracks/findings/design), `status: approved`, `done-when`, plus `issue:` and `task:` keys when this run knows them. Attach it with `write_artifact` and confirm with `get_artifact`. With no card it lives in scratch only, and you say so.
@@ -492,7 +503,11 @@ Waves come from the resolved graph (Step 2). A task waits only for tasks whose s
 - **DEVIATION rule.** If a child must change a public signature its plan declares, it reports `DEVIATION: <old> → <new>` and does not adapt silently. After the wave, re-dispatch the planners of every later-wave task whose `Builds on:` names that signature, and re-vet those plans, before the next wave.
 - **A BLOCKED child holds the wave.** Do not start the next wave while it is outstanding.
 
-The orchestrator never edits source. **Roles:** that dispatch is the orchestrator's job; as the implementation child you have no subagent tool — don't stall on it. Do the task, one commit, own tests run before calling it done, verdicts recorded. Note once that roles collapsed; a missing tool is not a blocker.
+The orchestrator never edits source. **Roles:** dispatching the implementation work is the orchestrator's
+job. **Collapsed-roles exception:** only when you are the implementation child and have no `subagent` tool,
+you are the implementer for this one task—do not stall on missing delegation. Do the task, make one commit,
+run its own tests before calling it done, and record verdicts. Note once that roles collapsed; a missing
+tool is not a blocker for that child. This exception does not authorize the orchestrator to edit source.
 
 **Watch the child's budget, not just the count.** A child that compacts mid-task loses its grounding and re-reads — the 88-tool-call planner above is that failure, not a slow model. If a task blew past the partition ceiling (6 steps / 8 files / one test tree) and its implementer compacted, split it at a file-set boundary and re-dispatch two halves; do not simply re-run the same oversized dispatch and hope.
 
@@ -502,7 +517,8 @@ Fan the wave's branches in, in plan order, one merge per task, so every task sta
 
 Judge against the recorded baseline. Green means every command in the required final gate passes; only **new** failures require Step 7. An unrelated failure already present in the baseline is recorded and does not independently block delivery, but it must never be described as a green gate or hidden in the PR/close report. New failures → Step 7 and reopen the affected tasks. On green, mark each task `done <hash>` in the status file and session list, add one Changelog line per task, remove the worktrees, delete the task branches (git refuses the reverse order), and start the next wave.
 
-Complete a session-list entry only when its Status row reads `done <hash>`.
+Complete a session-list entry only when its Status row reads `done <hash>`. Use the exact todo status
+`completed`; do not use `in-progress` or another malformed spelling.
 
 **If the consent answer was "check in after every wave"**, this is where you report the wave's gate result and wait. Autonomously, state the result and continue.
 
@@ -544,16 +560,18 @@ merge/finish was explicitly selected. Before the last commit, write `follow-ups.
 
 **Clear the session list here — you own this; `review` and `finish` do not do it.** Do it after the follow-ups content is folded and before `finish` runs, so the owner sees the run close rather than vanish.
 
-# WRAP UP — both paths (LIGHT's last step, COARSE's Step 9)
+# WRAP UP — both paths (LIGHT's last step, COARSE's final step)
 
 `finish` performs the close for a verified shipped run. `review` runs mid-chain and must never claim;
 `implement` hands off to `finish` for that close and does not load `wrap-up` a second time. After
 `finish` **prints `VERDICT: SHIPPED`**, the Session is already wrapped up and `mark_done` has been
-called. On a **BLOCKED** exit, `implement` still loads `wrap-up` with the closing manifest so the
-blocker reaches the card. A shipped run without this handoff leaves its card in the starting column
+called. On a **PR-only or BLOCKED** exit, `implement` loads `wrap-up` with the closing manifest so
+the measured state reaches the card. A shipped run without this handoff leaves its card in the starting column
 with nobody told.
 
-For the **BLOCKED** close, use this manifest. The shipped close belongs to `finish`, not to `implement`.
+For the **PR-only or BLOCKED** close, use this manifest. PR-only means the implementation session is
+finished even though the PR is not merged; it does not mean the card shipped. The shipped close belongs
+to `finish`, not to `implement`.
 
 ```
 wrap-up:
@@ -561,13 +579,32 @@ wrap-up:
   card:          <id from the <task> block, or the spec's task: key>
   deliverables:  <attach the run's status, follow-ups, parent, and other durable documents>
   claim:         yes
-  outcome:       blocked
+  outcome:       <only a verified, explicitly wired non-completion edge; otherwise do not call mark_done>
   next:          "BLOCKED — <reason>; nothing merged; <outstanding>"
 ```
 
 - **Shipped** (every Status row `done`, merged) → `finish` performs the `wrap-up`/`mark_done` handoff with `claim: yes`; `implement` does not repeat it. Do not claim a card into a completion column; `wrap-up` bounds that destination itself.
-- **`finish` printed `VERDICT: BLOCKED`** → **do not claim `claim: yes` as a shipped run.** The merge did not land, so the run has not shipped and a card advanced from it tells a person work landed that did not. Pass `claim: yes` still — the Session IS over and a human must look — but the manifest's `next` must say the run is blocked and name what is outstanding, and the blocked state must already be in `follow-ups` (Step 8). **Never write `next:` as a merge that `finish` reported as not happening.** If `finish` printed no verdict line at all, treat it as BLOCKED and say so — an unstated verdict is not a pass.
-- **Blocked exit** (waves stopped by a `blocked` task, or the gate still red after 2 fix rounds) → still `claim: yes`. The flag reports *this Session*, and "waiting on a human" is exactly what the bell advertises. The blocked work must already be in `follow-ups` (Step 8) or it is lost.
+- **`finish` printed `VERDICT: BLOCKED`** → hand the blocker back to `implement`. Close the Session through
+  `wrap-up` with `claim: yes` **only after verifying an explicitly wired non-completion transition** and
+  using that exact edge as `outcome`. If no such edge exists, do not call `mark_done`: omitting `outcome`
+  can still fire the default edge to Done. Report the blocked PR and outstanding work instead, and leave
+  the Session open for a person or a later explicit merge instruction. Never describe the run as shipped
+  or select a completion/archive transition for an unmerged PR. The manifest's `next` must name what is
+  outstanding, and the blocked state must already be in `follow-ups` (Step 8). **Never write `next:` as a
+  merge that `finish` reported as not happening.** If `finish` printed no verdict line at all, treat it as
+  BLOCKED and say so — an unstated verdict is not a pass.
+- **PR-only exit** (review complete → PR opened → CI measured) → `implement` loads `wrap-up` once with
+  `claim: yes` **only after verifying an explicitly wired non-completion transition**, using that exact
+  edge as `outcome`. Do not invoke `finish` after an unmerged PR and never describe the PR as merged.
+  **If no non-completion edge is verified, do not call `mark_done`**: omitting `outcome` can still fire
+  the default edge to Done. Report the PR and measured CI state instead, and leave the Session open for a
+  person or a later explicit merge instruction. Never select `done`, `complete`, `finished`, or an archive
+  transition for an unmerged PR.
+- **Blocked exit** (waves stopped by a `blocked` task, or the gate still red after 2 fix rounds) → the work
+  must already be in `follow-ups` (Step 8) or it is lost. Close this Session with `claim: yes` **only when
+  an explicitly wired non-completion edge is verified**, using that exact edge as `outcome`. If no such
+  edge exists, do not call `mark_done`; omitting `outcome` can still fire the default edge to Done. Report
+  the blocked state and leave the Session open for a person.
 - **Mid-chain** (a wave still queued, check-in mode awaiting an answer) → do **not** wrap up. Report the gate and wait.
 - **No card** → pass an empty `card:`; `wrap-up` skips the board and still closes the Session. Say once that `status` and `follow-ups` exist only in scratch on this machine.
 
@@ -613,14 +650,14 @@ A wave-mode statement (`Executing SERIALLY — …`) is a statement, not an ask,
 | Silently skip a finding you rejected | Reads as unfinished; gets redone |
 | Two implementers dispatched into one tree | Each child must get its own worktree; sharing one reintroduces clobbered files and a suite result that measures a sibling |
 | Wave children build or run tests in worktrees | Each disposable worktree pays a cold build/install cost only to be deleted at fan-in. Wave children are edit-only; the orchestrator builds and runs the full suite once per wave on the warm primary checkout |
-| Running builds/tests per serial task or RED-first | Baseline is already verified green. Batch serial tasks into one `general` dispatch (up to ceiling), write all code + tests, and run format → build → test once at the end |
+| Running builds/tests per serial task or RED-first | Estimate the whole serial run first. Batch within the context ceiling; if it exceeds the ceiling, use the fewest sequential dispatches at real file-set boundaries. Run focused checks as useful and one final full gate on the resulting tree. |
 | Planning a wave after implementing the one before | Serialises the run. Plan every task in Step 3, before any implementer starts |
 | Widen scope because the tree shows work undone | Unapproved changes shipped as diligence |
 | Pay any cost to satisfy a criterion exactly | A Proxy-and-freeze rewrite where a limit note fit |
 | Child stalls: "no subagent tool here" | Nothing ships; dispatch is the orchestrator's job |
 | Telling the consumed-`specify` child to "ground with researcher and vet with reviewer" | Those dispatches silently never happen — a child has no subagent tool. YOU dispatch researcher and reviewer; the child only writes the plan |
 | One task per finding / per design section | Same file lands in two tasks → every wave collapses to one member → a chain of serial waves. Partition by owned file set instead |
-| Four serial steps split into four tasks | Four `specify` dispatches and four implementers where one of each was enough. Merge a serial run into one task |
+| Four serial steps split into four tasks | Batch the serial run when it fits one child; otherwise use the fewest sequential dispatches at real file-set boundaries. Do not dispatch one child per task merely because the plan numbered the steps. |
 | Handing each planner no grounding, or the report pasted through your context | Each planner re-reads the whole tree: observed 359.7k tokens / 88 tool calls / 281% of budget, compacting and re-reading. Ground once per area **to disk**; pass the planner the path |
 | Applying the ≤4 wave cap to planners | The cap is for build cost — per-worktree dependency installs and shared global caches. Planning is read-only — fan it out to the width of the graph |
 | Session list never built, or updated in a batch at the end | The list is the owner's only live view of a run that can span hours and waves. Unbuilt, the run looks stalled and gets interrupted mid-wave; batched, it lies about which tasks are finished |
@@ -630,7 +667,7 @@ A wave-mode statement (`Executing SERIALLY — …`) is a statement, not an ask,
 | "Too many files for the reviewer" / "tired" / "another gate cycle" as a deferral reason | Not reasons. Name the real one (different defect class → wrong review unit) or fix it |
 | Asking "which plan?" when a `<task>` block named one | The card's `plan` artifact IS the plan and is usually the only durable copy |
 | Re-asking a fork the repo or this run already answered | `mode` comes back from the status file; `after-tasks` comes from `AGENTS.md`. Act, and name the source in one line — a silent decision is the failure the ask was avoiding |
-| Run ships, `finish` reports the merge, and the session ends there | The card never moves and `status`/`follow-ups` stay scratch-only. On SHIPPED, `finish` must perform the `wrap-up`/`mark_done` handoff; `implement` does not repeat it. On BLOCKED, `implement` loads `wrap-up` (Step 9) itself. |
-| Claiming a shipped run when `finish` printed `VERDICT: BLOCKED` | Nothing merged. Claim the Session — a human must look — but `next:` names the block, never a merge that did not happen |
+| Run ships, `finish` reports the merge, and the session ends there | The card never moves and `status`/`follow-ups` stay scratch-only. On SHIPPED, `finish` must perform the `wrap-up`/`mark_done` handoff; `implement` does not repeat it. On PR-only or BLOCKED, `implement` loads `wrap-up` itself. |
+| Claiming a shipped run when `finish` printed `VERDICT: BLOCKED` | Nothing merged. Do not select a completion edge or call `mark_done` without a verified non-completion transition. Report the blocker and leave the Session open for a person if no safe edge exists. |
 
 **Violating the letter of these rules is violating their spirit.** "I'll note the phase status once, it's obvious" is how four contradictory headings got written.
