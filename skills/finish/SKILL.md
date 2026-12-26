@@ -240,8 +240,10 @@ Review the subagent's readiness report:
 > never started is BLOCKED.
 >
 > **Not green → do not merge.** Report BLOCKED with the outstanding checks and stop. The caller
-> (`implement`) must not describe the run as shipped or claim that a merge landed. It may still close
-> the Session through `wrap-up` with `claim: yes` and a blocked `next`, as that skill requires.
+> (`implement`) must not describe the run as shipped or claim that a merge landed. It may close the Session
+> through `wrap-up` only after verifying an explicitly wired non-completion transition, using that exact
+> edge as `outcome`. Otherwise do not call `mark_done`, because omitting `outcome` can fire the default
+> edge to Done; report the blocked PR and leave the Session open for a person.
 
 Once the subagent confirms CI is green, no unresolved actionable feedback remains, and any review gate is cleared or explicitly overridden by the user:
 
@@ -421,9 +423,7 @@ wrap-up:
 This is required even when the session has no card id; in that case wrap-up closes the Session without
 a board move. `finish` itself calls `mark_done`; do not delegate that step back to `implement`.
 
-Do not call `mark_done` for a **BLOCKED** result as though the work shipped. A blocked run is handed
-back to its caller (normally `implement`) to record the blocker and perform any session close there.
-Never let the board handoff substitute for verifying the merge or syncing `main`.
+- **Do not call `mark_done` for a BLOCKED result as though the work shipped.** Hand the blocked result back to its caller (normally `implement`). Close through `wrap-up` with `claim: yes` **only after verifying an explicitly wired non-completion transition**, using that exact edge as `outcome`. If no such edge exists, do not call `mark_done`: omitting `outcome` can still fire the default edge to Done. Do not invoke `finish` after an unmerged PR, do not select `done`, `complete`, `finished`, or an archive transition, and leave the Session open for a person or a later explicit merge instruction. Never let the board handoff substitute for verifying the merge or syncing `main`.
 
 Report what `mark_done` actually did: the destination column it named, or plainly that the card stayed
 put and needs a person to move it. The board handoff does not prove that the merge landed; the merge

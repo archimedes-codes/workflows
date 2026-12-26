@@ -43,7 +43,7 @@ wrap-up:
     - path: docs/research/<name>.md  kind: location  key: research   spec_path: yes
     - path: <scratch>/plan.md        kind: content   key: plan
   claim:         yes                           # no → move only, backward or sideways
-  outcome:       —                             # e.g. blocked; omit to take the first edge
+  outcome:       —                             # exact verified edge only; never default for an unmerged PR
   next:          "a person reviews, then clicks the card's arrow pill"
 ```
 
@@ -61,13 +61,18 @@ entry against the filesystem before trusting it, and report a mismatch rather th
   in the repo, so `git status` will not show them.
 
 **`claim: no` is the backward/sideways case only** — the user asked to move the card back a column, or to
-a lane that is not the next one. Your own work being finished always means `claim: yes`, whatever the
-card's `done-when` says.
+a lane that is not the next one. Your own work being finished normally means `claim: yes`, whatever the
+card's `done-when` says. **Exception for an unmerged PR:** claim only after verifying an explicitly wired
+non-completion edge and using that exact edge as `outcome`. If no such edge exists, do not call
+`mark_done`; omitting `outcome` can still fire the default edge to Done. Report the blocker and leave the
+Session open for a person.
 
 ## Order is load-bearing
 
 1. **Check the manifest** against the filesystem and against `get_task` (which lists artifact **key names
-   only**, never content). Resolve every mismatch above before writing anything.
+   only**, never content). Resolve every mismatch above before writing anything. Use the card's own
+   `space_path` for `list_board`; do not substitute the current worktree path, which may be a sibling checkout
+   rather than the board's Space.
 2. **Attach each deliverable.** `get_artifact` first, because `write_artifact` **upserts** — it replaces the
    whole artifact. If the existing content is an earlier revision of the same document, overwrite; if it is
    a different document, stop and pick a distinct key. Then `write_artifact`, then `get_artifact` again to
@@ -79,14 +84,18 @@ card's `done-when` says.
 4. **Checkpoint, in your reply, before the move (either door):** answer *"Did I attach every durable
    document this session produced?"* from evidence, using the template below. Any "no" means you do not
    move. Go back to step 2.
-5. **`list_board(space_path)`** and take the destination's **real slug** from the rows. Never assume a
-   slug; a wrong one errors naming the valid set. You need the slug for `move_task`, and the row's `label`
-   to name the column to the user; a forward `mark_done` needs neither (the graph picks the destination),
-   but read the rows anyway so you can report where the card landed.
+5. **`list_board(space_path)`** using the card's own `space_path` from `get_task` (normally your working
+   directory/Space; never a sibling worktree path), and take the destination's **real slug** from the rows.
+   Pass that same `space_path` to `move_task`; do not guess or reconstruct a path. Never assume a slug; a
+   wrong one errors naming the valid set. You need the slug for `move_task`, and the row's `label` to name
+   the column to the user; a forward `mark_done` needs neither (the graph picks the destination), but read
+   the rows anyway so you can report where the card landed and which outcomes are actually wired.
 6. **Take the door that matches the direction** (your own work being finished opens the forward door — you
    do not first establish that the card is complete):
    - **Forward** (the column the board's arrows lead to, e.g. Research → Approved): **`mark_done`**, with
-     `outcome` only if the manifest names one. Its answer names the column the card advanced to, or says
+     `outcome` naming the exact edge when one is required. For an unmerged PR, first verify an explicitly
+     wired non-completion edge and use it; otherwise do not call `mark_done`, because omitting `outcome`
+     can still fire the default edge to Done. Its answer names the column the card advanced to, or says
      plainly why the card stayed. **This door moves the card this Session was launched from, and no other
      card** — `mark_done` claims **this Session** and takes no card id. So check that the id in your own
      `<task id="tsk_…">` block is the card you were asked to close. When the id you hold came from a
@@ -105,14 +114,16 @@ card's `done-when` says.
 Two different questions get conflated here, and conflating them is how a finished session leaves a card
 silently stranded. Answer them separately:
 
-1. **Is the work this Session was launched to do finished?** If yes, claim. That is the whole test.
+1. **Is the work this Session was launched to do finished?** If yes, the session may be claimed—but first
+   verify that the selected board edge is safe. For an unmerged PR, claim only through an explicitly wired
+   non-completion transition; otherwise leave the Session open and report the blocker.
 2. **Is the card's `done-when` satisfied?** You are usually not the one who decides this and often cannot
    satisfy it yourself. It is written for the person closing the card.
 
-A card whose next step belongs to a human is **exactly the case the flag exists for** — that is a reason to
-call `mark_done`, not a reason to skip it. Whether the card actually moves is decided by the destination's
-`auto` flag, so claiming on a review lane typically raises the bell that tells a person their move is
-due. It cannot merge, approve, or decide anything on your behalf.
+A card whose next step belongs to a human is a reason to look for a **safe handoff**, but `mark_done` is
+not always that handoff. Whether the card moves is decided by the destination edge and its `auto` flag;
+an omitted or invented `outcome` can still select the default edge. For an unmerged PR, require an
+explicit non-completion edge before calling it. It cannot merge, approve, or decide anything on your behalf.
 
 **But `next` is a measured claim, and it is the only part of the manifest a human reads first.** The
 flag says *this session ended*; `next` says *what state the work is in*. That second half is where an
@@ -128,26 +139,29 @@ So before writing `next`, **measure whatever it asserts**:
 | "waiting on a human to review" | the reviewer is actually requested, and CI is not red |
 | "blocked" | the blocker, named |
 
-**"CI still pending" is not a reason to close — it is a state you must name.** Report what is
-outstanding and let the bell say so. What you may not do is close *past* it as though it had passed:
-**a red you have not looked for is worse than a red you have**, because it arrives as someone else's
-surprise with your name on the card.
+**"CI still pending" is not a reason to withhold a safe session handoff — it is a state `next` must name.**
+Report what is outstanding and let the bell say so. What you may not do is close *past* it as though it had
+passed, or call `mark_done` without a verified non-completion edge: that can advance an unmerged PR to
+Done. When no safe edge exists, report the blocker and leave the Session open instead. **A red you have not
+looked for is worse than a red you have**, because it arrives as someone else's surprise with your name on
+the card.
 
 | Excuse for not calling it | Reality |
 |---|---|
 | "My work is done but the card's done-when isn't, so there's no honest forward move" | The flag reports *your* Session, not the card's completion. `done-when` is the human's criterion; "waiting on a human" is the state the bell advertises. |
-| "The done-when says a human must merge/approve, and I can't do that" | Correct, and that is why you hand it over. Claiming done is how a Session ends in a handoff instead of a shrug. |
-| "`mark_done` might advance the card and launch the next Skill off a decision nobody made" | Only when the destination column's `auto` flag is ON — which is not something you can read or set from here, and not something you choose. Where it is OFF the card stays put and only raises its bell. Refusing to claim is not the safety mechanism; the `auto` flag is, and it exists precisely so claiming can always be safe. |
-| "The caller's merge came back BLOCKED, so this Session should stay open until it ships" | The flag reports *this Session* ending, and a blocked run is exactly when a person must be told. Withhold nothing — but the manifest's `next` must say the run is **blocked**, never that it shipped. `finish` prints `VERDICT: BLOCKED` for this, and an absent verdict counts as blocked. |
+| "The done-when says a human must merge/approve, and I can't do that" | Correct, and that is why you look for a safe handoff. For an unmerged PR, use `mark_done` only with a verified non-completion edge; otherwise report the blocker and leave the Session open. |
+| `mark_done` might advance the card and launch the next Skill off a decision nobody made | Only when the destination column's `auto` flag is ON — which is not something you can read or set from here, and not something you choose. Where it is OFF the card stays put and only raises its bell. **But first verify the edge itself:** an omitted or invented `outcome` can still fire the default edge. For an unmerged PR, require an explicitly wired non-completion transition; otherwise do not call `mark_done`. |
+| "The caller's merge came back BLOCKED, so this Session should stay open until it ships" | If a verified non-completion edge exists, claim the Session and name the block in `next`; otherwise leave it open and report the blocker. Never select a completion edge for unmerged work. `finish` prints `VERDICT: BLOCKED` for this, and an absent verdict counts as blocked. |
 | "I'll ask the user instead" | If the user is present, fine, and ask. If they are away, an unclaimed session tells nobody anything; a claimed one puts the card on the board for the next person. |
-| "CI was still pending, so I closed and let CI tell them" | Pending is a state, not a pass. Close — but `next` names it: `CI still running — PR #<n>, 3 of 4 pending`. The alternative is a card that reads as shipped work sitting on a branch that later went red, which is the one outcome neither of you chose. |
-| "The card is in a review/approval lane, so it is not finished" | That line bounds the **destination** — do not send it to `done`. It says nothing about withholding the flag. |
+| "CI was still pending, so I closed and let CI tell them" | Pending is a state, not a pass. If a verified non-completion edge exists, close with `claim: yes` and name it in `next`; otherwise do not call `mark_done`, because the default edge may advance the unmerged PR to Done. Report the pending state and leave the Session open. The alternative is a card that reads as shipped work sitting on a branch that later went red, which is the one outcome neither of you chose. |
+| "The card is in a review/approval lane, so it is not finished" | That line bounds the **destination** — do not send it to `done`. For an unmerged PR, also require a verified non-completion edge before claiming; otherwise leave the Session open and report the blocker. |
 | "The caller's work is done but a later skill still runs" | Then this is not the wrap-up for that session. The **outermost** skill wraps up: `finish` after a shipped merge, `implement` after PR-only or blocked delivery, and `wrap-up` for research-only/standalone sessions. A mid-chain skill (`research`, `specify`, `review`, a grounding pass, or a planner child) never calls this when another skill remains in the same explicit run. |
 
 **Red flags — you are about to strand the card:**
 
-- You finished the work, wrote the checkpoint, and are typing a final "status: complete" message with no
-  `mark_done` in it.
+- You finished the work and have a verified safe handoff, wrote the checkpoint, and are typing a final
+  "status: complete" message with no `mark_done` in it. If no safe non-completion edge exists for an
+  unmerged PR, instead report the blocker and leave the Session open—do not manufacture a claim.
 - You caught yourself reasoning about whether the *card* is finished to decide whether to call the tool.
 - You are leaving a human decision pending and your plan for telling them is the transcript.
 
@@ -220,8 +234,15 @@ tracked: `git ls-files --error-unmatch <path>` succeeds. Do not compare contents
 
 ## Reporting depends on the door, then the destination
 
-**When the move went through `mark_done`, the answer is the report — and that holds for every destination,
-not just a parking lane.** Read what it said and say that, rather than describing a move you did not make:
+**When the move went through `mark_done`, the answer is the report — and that holds for every destination.
+**Distinguish the Session claim from the card's delivery state:** `mark_done` closes this Session and may
+select a board transition, but it does not prove that a PR merged. **For an unmerged PR-only run, call
+`mark_done` only after verifying an explicitly wired non-completion edge and using that exact edge as
+`outcome`.** Never select `done`, `complete`, `finished`, or an archive transition. **If no such edge is
+verified, do not call `mark_done` at all**: omitting `outcome` takes the default edge, and an invented
+outcome can also fall back to it (`advanced_unnamed_edge`). Report the blocked PR and leave the Session
+open for a person or a later explicit merge instruction. A session claim never proves that the PR merged.
+Read what the tool said and say that, rather than describing a move you did not make:
 
 - It named a destination column → say the card advanced there and that the column's launch Skill was
   started (or that a Session is already running on the card, if the answer said so). Do not tell the user
@@ -284,11 +305,12 @@ as a reason to settle silently; it is not one.
   **pill** is the real door. Nothing starts until a person clicks the pill or `mark_done` advances an
   `auto` column.
 - **`mark_done` is the only forward door, and the column's `auto` flag decides what the claim does.** `auto`
-  ON: the card advances to the column the edge names and that column's `on_enter_skill` launches. `auto`
+  ON: the card advances to the destination edge names and that column's `on_enter_skill` launches. `auto`
   OFF: the card does **not** move; an amber bell tells a person it is ready to be moved. A Session that
   settles **without ever calling `mark_done`** moves nothing, closes the chain run with a stated reason,
-  and says so in the transcript. Claiming done is therefore always safe; it is never a way to force a card
-  somewhere.
+  and says so in the transcript. **The edge must still be safe:** `outcome: null` selects the head edge,
+  and an invented outcome falls back to it as `advanced_unnamed_edge`. For an unmerged PR, do not call it
+  unless a non-completion edge is explicitly verified.
 - **A stage's launch behaviour is data, not a word you can guess.** Which Skill a new Session loads comes
   from the destination Stage's `on_enter_skill` (NULL on a parking lane such as `approved` by default). It
   varies per Space and changes without warning. Read the stage rows; never name a Skill you have not read
@@ -328,6 +350,7 @@ as a reason to settle silently; it is not one.
   the slug, or by retrying — the rule is graph reachability, not a spelling check.
 - Do not move a card with no task id, and do not create one to have something to move.
 - Do not move to a completion stage on your own initiative. This bounds the destination you may pick; it
-  is not a licence to skip `mark_done` when your session's own work is finished.
+  is not a reason to call `mark_done` with an omitted or invented outcome. For an unmerged PR, require a
+  verified non-completion edge; otherwise report the blocker and leave the Session open.
 - Do not assume a slug. Read it from `list_board`.
 - Do not wrap up mid-chain. A skill that still has work to hand to a later skill in the same session (`specify` inside an explicit implementation run, or `review` inside `implement`) is not finished. **The outermost skill owns the single wrap-up:** `finish` after a shipped merge, `implement` after a PR-only or blocked exit, and `wrap-up` directly only for research-only or standalone sessions.
